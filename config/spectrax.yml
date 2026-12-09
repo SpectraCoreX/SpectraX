@@ -141,6 +141,12 @@ recording:
   codec: "avc1"
 
 # ============================================================
+# EVENTS (/api/v1/events and the SSE stream)
+# ============================================================
+events:
+  retention_days: 30   # Delete events older than this (pruned at startup, then hourly)
+
+# ============================================================
 # SECURITY SETTINGS
 # ============================================================
 security:

@@ -191,6 +191,10 @@ class RecordingConfig(BaseModel):
         return os.path.expanduser(self.recordings_dir)
 
 
+class EventsConfig(BaseModel):
+    retention_days: int = Field(default=30, ge=1)  # events older than this are pruned
+
+
 class SecurityConfig(BaseModel):
     use_tls: bool = True
     tls_key: str = ""
@@ -217,6 +221,7 @@ class SpectraXSettings(BaseSettings):
     detection: DetectionConfig = Field(default_factory=DetectionConfig)
     appearance: AppearanceConfig = Field(default_factory=AppearanceConfig)
     recording: RecordingConfig = Field(default_factory=RecordingConfig)
+    events: EventsConfig = Field(default_factory=EventsConfig)
     security: SecurityConfig = Field(default_factory=SecurityConfig)
     mediamtx: MediamtxConfig = Field(default_factory=MediamtxConfig)
 

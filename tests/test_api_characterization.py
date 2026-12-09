@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.conftest import create_test_app, _reset_route_globals
+from tests.conftest import create_test_app
 from spectrax.recording.db import RecordingsAPI
 
 
@@ -14,7 +14,6 @@ pytestmark = pytest.mark.api
 
 @pytest.fixture
 def client_with_files(test_recordings_dir, test_db_path):
-    _reset_route_globals()
     api = RecordingsAPI(db_path=test_db_path)
     if api.db_conn is not None:
         api.db_conn.execute(
@@ -52,7 +51,6 @@ def client_with_files(test_recordings_dir, test_db_path):
         yield client
 
     api.close()
-    _reset_route_globals()
 
 
 def test_path_traversal_blocked(client_with_files, test_recordings_dir):

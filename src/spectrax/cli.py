@@ -22,6 +22,7 @@ from spectrax.credentials import (
     set_admin_password,
 )
 from spectrax.paths import default_config_path, state_dir
+from spectrax.secrets import select_secrets_store
 from spectrax.utils import show_stream_credentials
 
 app = typer.Typer(add_completion=False, help="SpectraX surveillance core")
@@ -65,6 +66,7 @@ def serve(
     from spectrax.utils import detect_host_ip
 
     settings = _load_settings(config_file)
+    store = select_secrets_store()
     updates = {}
     if host is not None:
         updates["network"] = settings.network.model_copy(update={"bind": host})
@@ -90,6 +92,7 @@ def serve(
     )
     application = create_app(
         settings=settings,
+        secrets=store,
         recordings_dir=settings.recording.expanded_recordings_dir(),
         enable_auth=True,
         secure_cookies=False,
@@ -108,7 +111,7 @@ def serve(
     typer.echo(f"  MediaMTX managed: {manage_mediamtx}")
     typer.echo(f"  Detection: {settings.detection.enabled and not no_detection}")
     try:
-        creds = get_credentials()
+        creds = get_credentials(store)
         print_urls(display_host, list(settings.cameras), creds, rtsps=settings.security.use_tls)
     except Exception:
         pass
@@ -165,7 +168,7 @@ def doctor(
         typer.secho(f"State dir not writable: {sd}", fg=typer.colors.RED)
         ok = False
 
-    if creds_mod.get_admin_password_hash():
+    if creds_mod.get_admin_password_hash(select_secrets_store()):
         typer.secho("Admin password is set", fg=typer.colors.GREEN)
     else:
         typer.secho(
@@ -240,7 +243,7 @@ def quick(
 @app.command()
 def reset():
     """Clear all stored secrets (stream + admin + API keys + session signing key)."""
-    reset_creds()
+    reset_creds(select_secrets_store())
     typer.echo("🔑 All credentials reset; stream secrets regenerate on next run.")
     typer.echo("   Re-set admin password: spectrax admin set-password")
 
@@ -255,7 +258,7 @@ def admin_set_password(
     if not password:
         password = typer.prompt("Admin password", hide_input=True, confirmation_prompt=True)
     try:
-        set_admin_password(password)
+        set_admin_password(select_secrets_store(), password)
     except ValueError as e:
         typer.secho(str(e), fg=typer.colors.RED)
         raise typer.Exit(1) from e
@@ -269,7 +272,7 @@ def apikey_create(
 ):
     """Create an API key. Raw key is printed once."""
     try:
-        raw = create_api_key(name=name, scope=scope)
+        raw = create_api_key(select_secrets_store(), name=name, scope=scope)
     except ValueError as e:
         typer.secho(str(e), fg=typer.colors.RED)
         raise typer.Exit(1) from e
@@ -283,7 +286,7 @@ def apikey_create(
 @apikey_app.command("list")
 def apikey_list():
     """List API keys (metadata only)."""
-    keys = list_api_keys(include_revoked=True)
+    keys = list_api_keys(select_secrets_store(), include_revoked=True)
     if not keys:
         typer.echo("No API keys.")
         return
@@ -298,7 +301,7 @@ def apikey_list():
 @apikey_app.command("revoke")
 def apikey_revoke(key_id: str = typer.Argument(..., help="Key id or name to revoke")):
     """Revoke an API key by id or name."""
-    if revoke_api_key(key_id):
+    if revoke_api_key(select_secrets_store(), key_id):
         typer.secho(f"Revoked: {key_id}", fg=typer.colors.GREEN)
     else:
         typer.secho(f"Key not found: {key_id}", fg=typer.colors.RED)
@@ -310,7 +313,7 @@ def credentials_show_stream(
     force: bool = typer.Option(False, "--force", help="Allow non-TTY print"),
 ):
     """Print MediaMTX publisher/viewer passwords (TTY only by default)."""
-    show_stream_credentials(force=force)
+    show_stream_credentials(select_secrets_store(), force=force)
 
 
 if __name__ == "__main__":

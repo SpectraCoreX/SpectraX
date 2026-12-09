@@ -15,6 +15,7 @@ from spectrax import runtime
 from spectrax.app import create_app
 from spectrax.config import SpectraXSettings
 from spectrax.runtime import build_viewer_rtsp_urls, make_production_lifespan
+from spectrax.secrets import MemorySecretsStore
 
 
 pytestmark = pytest.mark.unit
@@ -63,7 +64,12 @@ def test_lifespan_skips_mediamtx_and_detection():
     lifespan = make_production_lifespan(
         settings, manage_mediamtx=False, start_detection=False
     )
-    app = create_app(settings=settings, lifespan=lifespan, enable_auth=False)
+    app = create_app(
+        settings=settings,
+        secrets=MemorySecretsStore(),
+        lifespan=lifespan,
+        enable_auth=False,
+    )
     with TestClient(app) as client:
         # login page public
         r = client.get("/login")

@@ -9,14 +9,13 @@ from spectrax.app import create_app
 from spectrax.config import SpectraXSettings
 from spectrax.recording.db import RecordingsAPI
 from spectrax.secrets import MemorySecretsStore
-from tests.conftest import create_test_app, _reset_route_globals
+from tests.conftest import create_test_app
 
 
 pytestmark = [pytest.mark.api, pytest.mark.unit]
 
 
 def test_create_app_unauthenticated_401(test_recordings_dir, test_db_path):
-    _reset_route_globals()
     api = RecordingsAPI(db_path=test_db_path)
     app = create_test_app(
         recordings_dir=test_recordings_dir,
@@ -28,20 +27,10 @@ def test_create_app_unauthenticated_401(test_recordings_dir, test_db_path):
         r = client.get("/api/recordings")
         assert r.status_code == 401
     api.close()
-    _reset_route_globals()
 
 
 def test_two_apps_isolated_state(test_recordings_dir, temp_dir):
     """Two create_app instances must not share route DI state."""
-    _reset_route_globals()
-    from spectrax import credentials as creds_mod
-    from spectrax.auth_gate import set_signing_key_override, set_secure_cookie
-
-    creds_mod.use_memory_store(True)
-    set_signing_key_override("test-session-signing-key-32bytes!!")
-    set_secure_cookie(False)
-    creds_mod.set_admin_password("test-password-123")
-
     db1 = temp_dir / "a.db"
     db2 = temp_dir / "b.db"
     api1 = RecordingsAPI(db_path=str(db1))
@@ -50,12 +39,14 @@ def test_two_apps_isolated_state(test_recordings_dir, temp_dir):
 
     app1 = create_app(
         settings=settings,
+        secrets=MemorySecretsStore(),
         recordings_api=api1,
         recordings_dir=test_recordings_dir,
         enable_auth=True,
     )
     app2 = create_app(
         settings=settings,
+        secrets=MemorySecretsStore(),
         recordings_api=api2,
         recordings_dir=test_recordings_dir,
         enable_auth=True,
@@ -63,9 +54,10 @@ def test_two_apps_isolated_state(test_recordings_dir, temp_dir):
     assert app1.state.recordings_api is api1
     assert app2.state.recordings_api is api2
     assert app1 is not app2
+    assert app1.state.secrets is not app2.state.secrets
+    assert app1.state.login_attempts is not app2.state.login_attempts
     api1.close()
     api2.close()
-    _reset_route_globals()
 
 
 def test_no_set_detector_manager_in_routes():

@@ -31,19 +31,7 @@ def test_recordings_dir(temp_dir):
     return str(recordings_dir)
 
 
-def _reset_auth_and_secrets() -> None:
-    from spectrax import credentials as creds_mod
-    from spectrax.auth_gate import reset_auth_state, set_secure_cookie, set_signing_key_override
-
-    creds_mod.reset_memory_store()
-    reset_auth_state()
-    set_signing_key_override(None)
-    set_secure_cookie(None)
-
-
-# Back-compat name used by older tests
-def _reset_route_globals() -> None:
-    _reset_auth_and_secrets()
+TEST_SIGNING_KEY = "test-session-signing-key-32bytes!!"
 
 
 def create_test_app(
@@ -53,23 +41,24 @@ def create_test_app(
     with_auth: bool = True,
     admin_password: Optional[str] = "test-password-123",
 ):
-    """Build a FastAPI app via create_app (no visualizer/torch)."""
+    """Build a FastAPI app via create_app (no visualizer/torch).
+
+    Secrets live in a fresh in-memory store at ``app.state.secrets``.
+    """
     from spectrax import credentials as creds_mod
     from spectrax.app import create_app
-    from spectrax.auth_gate import set_secure_cookie, set_signing_key_override
     from spectrax.config import SpectraXSettings
+    from spectrax.secrets import MemorySecretsStore
 
-    creds_mod.use_memory_store(True)
-    set_signing_key_override("test-session-signing-key-32bytes!!")
-    set_secure_cookie(False)
-
+    store = MemorySecretsStore()
     if admin_password:
-        creds_mod.set_admin_password(admin_password)
+        creds_mod.set_admin_password(store, admin_password)
 
     settings = SpectraXSettings()
     app = create_app(
         settings=settings,
-        secrets=creds_mod.get_store(),
+        secrets=store,
+        session_signing_key=TEST_SIGNING_KEY,
         recordings_api=recordings_api,
         recordings_dir=recordings_dir,
         detector_manager=None,
@@ -82,14 +71,10 @@ def create_test_app(
 
 @pytest.fixture
 def memory_secrets():
-    """Enable in-memory keyring for a test, then reset."""
-    from spectrax import credentials as creds_mod
-    from spectrax.auth_gate import reset_auth_state, set_signing_key_override
+    """Fresh in-memory secrets store."""
+    from spectrax.secrets import MemorySecretsStore
 
-    store = creds_mod.use_memory_store(True)
-    set_signing_key_override("test-session-signing-key-32bytes!!")
-    yield store
-    _reset_auth_and_secrets()
+    return MemorySecretsStore()
 
 
 @pytest.fixture
@@ -97,8 +82,6 @@ def api_client(test_recordings_dir, test_db_path) -> Generator:
     """Authenticated TestClient with empty recordings DB."""
     from fastapi.testclient import TestClient
     from spectrax.recording.db import RecordingsAPI
-
-    _reset_auth_and_secrets()
 
     api = RecordingsAPI(db_path=test_db_path)
     # Ensure schema exists for empty DB paths used by characterization
@@ -132,7 +115,6 @@ def api_client(test_recordings_dir, test_db_path) -> Generator:
         yield client
 
     api.close()
-    _reset_auth_and_secrets()
 
 
 @pytest.fixture
@@ -140,7 +122,6 @@ def unauthenticated_client(test_recordings_dir, test_db_path) -> Generator:
     from fastapi.testclient import TestClient
     from spectrax.recording.db import RecordingsAPI
 
-    _reset_auth_and_secrets()
     api = RecordingsAPI(db_path=test_db_path)
     app = create_test_app(
         recordings_dir=test_recordings_dir,
@@ -151,4 +132,3 @@ def unauthenticated_client(test_recordings_dir, test_db_path) -> Generator:
     with TestClient(app) as client:
         yield client
     api.close()
-    _reset_auth_and_secrets()

@@ -8,6 +8,7 @@ from typing import Dict, List, Optional
 
 from .constants import MEDIAMTX_BIN
 from .paths import models_dir
+from .secrets import SecretsStore
 
 
 def resolve_model_path(model_name: str) -> str:
@@ -119,7 +120,7 @@ def print_urls(
         typer.echo("   Password: (use: surveillance credentials show-stream)")
 
 
-def show_stream_credentials(force: bool = False) -> None:
+def show_stream_credentials(store: SecretsStore, force: bool = False) -> None:
     """Print publisher/viewer stream passwords once (TTY only unless --force)."""
     from .credentials import get_credentials
 
@@ -130,7 +131,7 @@ def show_stream_credentials(force: bool = False) -> None:
         )
         raise typer.Exit(1)
 
-    creds = get_credentials()
+    creds = get_credentials(store)
     typer.secho("Stream credentials (MediaMTX) — treat as secrets", fg=typer.colors.YELLOW)
     typer.echo(f"  Publisher user: {creds['publish_user']}")
     typer.echo(f"  Publisher pass: {creds['publish_pass']}")

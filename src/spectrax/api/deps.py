@@ -7,13 +7,15 @@ from typing import Any, Optional
 
 from fastapi import HTTPException, Request
 
+from spectrax.secrets import SecretsStore
+
 
 def get_settings(request: Request) -> Any:
     return getattr(request.app.state, "settings", None)
 
 
-def get_secrets(request: Request) -> Any:
-    return getattr(request.app.state, "secrets", None)
+def get_secrets(request: Request) -> SecretsStore:
+    return request.app.state.secrets
 
 
 def get_recordings_api(request: Request) -> Any:

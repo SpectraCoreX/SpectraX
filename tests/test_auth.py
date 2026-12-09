@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.conftest import create_test_app, _reset_route_globals
+from tests.conftest import create_test_app
 from spectrax import credentials as creds_mod
 from spectrax.recording.db import RecordingsAPI
 from spectrax.auth_gate import (
@@ -20,7 +20,6 @@ pytestmark = [pytest.mark.api, pytest.mark.unit]
 
 @pytest.fixture
 def auth_env(test_recordings_dir, test_db_path):
-    _reset_route_globals()
     api = RecordingsAPI(db_path=test_db_path)
     if api.db_conn is not None:
         api.db_conn.execute(
@@ -50,7 +49,6 @@ def auth_env(test_recordings_dir, test_db_path):
         yield client, api
 
     api.close()
-    _reset_route_globals()
 
 
 def test_unauthenticated_api_returns_401(auth_env):
@@ -83,7 +81,6 @@ def test_login_wrong_password(auth_env):
 
 
 def test_login_503_when_admin_unset(test_recordings_dir, test_db_path):
-    _reset_route_globals()
     api = RecordingsAPI(db_path=test_db_path)
     app = create_test_app(
         recordings_dir=test_recordings_dir,
@@ -95,7 +92,6 @@ def test_login_503_when_admin_unset(test_recordings_dir, test_db_path):
         r = client.post("/auth/login", json={"password": "anything-long"})
         assert r.status_code == 503
     api.close()
-    _reset_route_globals()
 
 
 def test_login_rate_limit(auth_env):
@@ -117,7 +113,7 @@ def test_logout_clears_session(auth_env):
 
 def test_bearer_read_key(auth_env):
     client, _ = auth_env
-    raw = creds_mod.create_api_key("reader", scope="read")
+    raw = creds_mod.create_api_key(client.app.state.secrets, "reader", scope="read")
     r = client.get(
         "/api/recordings",
         headers={"Authorization": f"Bearer {raw}"},
@@ -127,7 +123,7 @@ def test_bearer_read_key(auth_env):
 
 def test_bearer_read_cannot_delete(auth_env):
     client, _ = auth_env
-    raw = creds_mod.create_api_key("reader", scope="read")
+    raw = creds_mod.create_api_key(client.app.state.secrets, "reader", scope="read")
     r = client.delete(
         "/api/recordings/1",
         headers={"Authorization": f"Bearer {raw}"},
@@ -137,7 +133,7 @@ def test_bearer_read_cannot_delete(auth_env):
 
 def test_bearer_admin_can_delete_missing(auth_env):
     client, _ = auth_env
-    raw = creds_mod.create_api_key("admin-key", scope="admin")
+    raw = creds_mod.create_api_key(client.app.state.secrets, "admin-key", scope="admin")
     r = client.delete(
         "/api/recordings/99999",
         headers={"Authorization": f"Bearer {raw}"},
@@ -148,10 +144,11 @@ def test_bearer_admin_can_delete_missing(auth_env):
 
 def test_revoked_key_rejected(auth_env):
     client, _ = auth_env
-    raw = creds_mod.create_api_key("temp", scope="read")
-    keys = creds_mod.list_api_keys(include_revoked=True)
+    raw = creds_mod.create_api_key(client.app.state.secrets, "temp", scope="read")
+    store = client.app.state.secrets
+    keys = creds_mod.list_api_keys(store, include_revoked=True)
     kid = keys[-1]["id"]
-    assert creds_mod.revoke_api_key(kid)
+    assert creds_mod.revoke_api_key(store, kid)
     r = client.get(
         "/api/recordings",
         headers={"Authorization": f"Bearer {raw}"},
@@ -173,16 +170,16 @@ def test_login_page_public(auth_env):
 
 
 def test_password_hash_not_plaintext(memory_secrets):
-    creds_mod.set_admin_password("super-secret-password")
-    stored = creds_mod.get_admin_password_hash()
+    creds_mod.set_admin_password(memory_secrets, "super-secret-password")
+    stored = creds_mod.get_admin_password_hash(memory_secrets)
     assert stored
     assert "super-secret-password" not in stored
     assert stored.startswith("$argon2")
 
 
 def test_api_key_hash_storage(memory_secrets):
-    raw = creds_mod.create_api_key("x", scope="read")
-    entries = creds_mod.list_api_keys()
+    raw = creds_mod.create_api_key(memory_secrets, "x", scope="read")
+    entries = creds_mod.list_api_keys(memory_secrets)
     assert len(entries) == 1
     assert entries[0]["hash"] == hash_api_key(raw)
     assert raw not in str(entries)

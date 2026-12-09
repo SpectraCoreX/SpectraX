@@ -18,6 +18,7 @@ from fastapi import FastAPI
 from spectrax.config import SpectraXSettings, write_cfg
 from spectrax.credentials import get_credentials
 from spectrax.paths import default_tls_paths, state_dir
+from spectrax.secrets import SecretsStore
 from spectrax.utils import detect_host_ip
 
 logger = logging.getLogger("spectrax.runtime")
@@ -76,11 +77,11 @@ def _generate_self_signed_cert(key: Path, cert: Path) -> None:
     os.chmod(key, 0o600)
 
 
-def start_mediamtx_for_settings(settings: SpectraXSettings) -> Any:
+def start_mediamtx_for_settings(settings: SpectraXSettings, store: SecretsStore) -> Any:
     """Write mediamtx.yml under state_dir and launch the process."""
     from spectrax.mediamtx import process as mtx
 
-    creds = get_credentials()
+    creds = get_credentials(store)
     tls_key, tls_cert = _resolve_tls_paths(settings)
     cfg_path = state_dir() / "mediamtx.yml"
     write_cfg(
@@ -97,10 +98,12 @@ def start_mediamtx_for_settings(settings: SpectraXSettings) -> Any:
 def start_detection_stack(
     settings: SpectraXSettings,
     *,
+    store: Optional[SecretsStore] = None,
     rtsp_urls: Optional[List[str]] = None,
 ) -> tuple[Any, Any, Any]:
     """Start recording manager (optional), RecordingsAPI, DetectorManager.
 
+    ``store`` supplies stream credentials when ``rtsp_urls`` is not given.
     Returns (recording_manager, recordings_api, detector_manager).
     """
     # Lazy: pulls opencv/torch
@@ -136,7 +139,9 @@ def start_detection_stack(
         detector_config = DetectorConfig.from_settings(settings)
 
         if rtsp_urls is None:
-            rtsp_urls = build_viewer_rtsp_urls(settings, get_credentials())
+            if store is None:
+                raise ValueError("start_detection_stack needs store or rtsp_urls")
+            rtsp_urls = build_viewer_rtsp_urls(settings, get_credentials(store))
         for url in rtsp_urls:
             detector_manager.add_detector(
                 source_url=url,
@@ -174,14 +179,14 @@ def make_production_lifespan(
         try:
             if manage_mediamtx and settings.mediamtx.managed:
                 logger.info("Starting managed MediaMTX...")
-                mediamtx_proc = start_mediamtx_for_settings(settings)
+                mediamtx_proc = start_mediamtx_for_settings(settings, app.state.secrets)
                 app.state.mediamtx_process = mediamtx_proc
                 time.sleep(1.0)  # stabilize before detectors connect
 
             if start_detection and (settings.detection.enabled or settings.recording.enabled):
                 logger.info("Starting detection/recording stack...")
                 recording_manager, recordings_api, detector_manager = start_detection_stack(
-                    settings
+                    settings, store=app.state.secrets
                 )
                 app.state.recordings_api = recordings_api
                 app.state.detector_manager = detector_manager

@@ -107,5 +107,9 @@ Never commit directly to `main`.
   warnings. The generated `mediamtx.yml` is written under `state_dir()`. API auth is session cookie or bearer API key (Phase 0).
 - **Path helpers** for config/models/TLS live in `spectrax.paths` — do not
   reintroduce `Path(__file__).parent.parent / "config"`.
-- **Docs reflect Phase 0–2.** Phase 3 (`/api/v1`, SSE) is not shipped. When code
+- **`/api/v1` is the module contract** (`routes/v1.py`, models in `api/models.py`).
+  `docs/openapi-v1.json` is frozen: after changing a v1 route, run
+  `python scripts/export_openapi_v1.py` or `test_openapi_contract.py` fails.
+  Legacy un-versioned routes stay until the dashboard moves (Phase 4).
+  Events/SSE and the MediaMTX auth callback are not shipped yet. When code
   and docs disagree, trust the code and update docs in the same PR.

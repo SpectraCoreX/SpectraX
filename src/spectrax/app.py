@@ -12,8 +12,16 @@ from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exception_handlers import (
+    http_exception_handler,
+    request_validation_exception_handler,
+)
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from spectrax.api.errors import error_response, is_v1_path
 
 from spectrax.auth_gate import AuthMiddleware, AuthPrincipal, require_read
 from spectrax.config import SpectraXSettings, load_settings
@@ -24,6 +32,8 @@ from spectrax.routes import (
     pages_router,
     recordings_router,
     statistics_router,
+    v1_public_router,
+    v1_router,
     video_router,
 )
 from spectrax.utils import detect_host_ip
@@ -116,10 +126,28 @@ def create_app(
         if isinstance(exc, HTTPException):
             return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
         logger.error("Unhandled error on %s: %s", request.url.path, exc, exc_info=True)
+        if is_v1_path(request.url.path):
+            return error_response(500, "Internal server error")
         return JSONResponse(
             status_code=500,
             content={"error": {"code": "internal", "message": "Internal server error"}},
         )
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error_handler(request: Request, exc: StarletteHTTPException):
+        if is_v1_path(request.url.path):
+            return error_response(exc.status_code, str(exc.detail), headers=exc.headers)
+        return await http_exception_handler(request, exc)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error_handler(request: Request, exc: RequestValidationError):
+        if is_v1_path(request.url.path):
+            message = "; ".join(
+                f"{'.'.join(str(part) for part in err['loc'])}: {err['msg']}"
+                for err in exc.errors()
+            )
+            return error_response(422, message)
+        return await request_validation_exception_handler(request, exc)
 
     app.include_router(video_router)
     app.include_router(pages_router)
@@ -127,6 +155,8 @@ def create_app(
     app.include_router(recordings_router)
     app.include_router(statistics_router)
     app.include_router(auth_router)
+    app.include_router(v1_public_router)
+    app.include_router(v1_router)
 
     @app.get("/status")
     async def get_status(

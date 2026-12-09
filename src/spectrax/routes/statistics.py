@@ -115,6 +115,19 @@ async def get_time_stats(
         raise HTTPException(status_code=500, detail="Internal server error") from e
 
 
+def stream_statuses(detector_manager: Any, recordings_api: Any) -> dict[str, dict]:
+    """Detector status per stream id, plus recording stats when the DB is wired."""
+    return {
+        stream_id: {
+            **status,
+            "recording_stats": (
+                recordings_api.get_stream_stats(stream_id) if recordings_api else None
+            ),
+        }
+        for stream_id, status in detector_manager.get_detector_status().items()
+    }
+
+
 @router.get("/streams")
 async def get_streams(
     request: Request,
@@ -123,15 +136,8 @@ async def get_streams(
 ):
     """Get list of all video streams with recording statistics."""
     try:
-        streams = detector_manager.get_detector_status()
         recordings_api = getattr(request.app.state, "recordings_api", None)
-        if recordings_api is None:
-            for stream in streams.values():
-                stream["recording_stats"] = None
-            return {"streams": list(streams.values())}
-
-        for stream_id, stream in streams.items():
-            stream["recording_stats"] = recordings_api.get_stream_stats(stream_id)
+        streams = stream_statuses(detector_manager, recordings_api)
         return {"streams": list(streams.values())}
     except HTTPException:
         raise

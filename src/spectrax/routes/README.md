@@ -13,8 +13,27 @@ routes/
 ├── video.py         # GET /video/stream, /video/jpeg/{id}
 ├── files.py         # GET /recordings/{path}
 ├── recordings.py    # /api/recordings CRUD
-└── statistics.py    # /api/alerts, stats, streams
+├── statistics.py    # /api/alerts, stats, streams
+└── v1.py            # /api/v1 module contract (re-registers the handlers above)
 ```
+
+## /api/v1
+
+`v1.py` is the versioned contract. It re-registers the legacy handlers with
+`router.add_api_route(path, handler, response_model=...)`; the few wrappers only
+adapt paths or add a 404. Put new logic in the domain handler or service, never in `v1.py`.
+
+- Response models live in `spectrax/api/models.py`. Every v1 JSON route needs one
+  (`tests/test_api_v1.py` enforces it).
+- `router` carries `Depends(require_read)`; only `POST /api/v1/auth/login` sits on
+  `public_router`. Admin routes add `require_admin` in the handler.
+- Errors under `/api/v1` use `{"error": {"code", "message"}}` (`spectrax/api/errors.py`,
+  handlers in `create_app`). Legacy routes keep `{"detail": ...}`.
+- After changing a v1 route or model, run `python scripts/export_openapi_v1.py` and commit
+  `docs/openapi-v1.json`. Breaking changes go to `/api/v2`.
+
+Legacy (non-v1) paths are deprecated and are removed after the dashboard moves to
+`/api/v1` (Phase 4).
 
 ## Dependency injection
 
@@ -38,7 +57,7 @@ from spectrax.auth_gate import require_read, require_admin
 
 ## Auth
 
-All routes except login page + `/auth/login` + `/auth/logout` require auth via
+All routes except login page + `/auth/login` + `/auth/logout` + `/api/v1/auth/login` require auth via
 `AuthMiddleware` and/or `Depends(require_*)`.
 
 - DELETE recordings requires **admin** scope.

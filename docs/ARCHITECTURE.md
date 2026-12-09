@@ -1,7 +1,7 @@
 # SpectraX Architecture
 
 **Status:** reflects **Phase 0–2** (security, repackage, DI + process inversion).  
-`/api/v1` + EventBus/SSE are **Phase 3** (not yet implemented).
+`/api/v1` REST is shipped (Phase 3, see [API.md](API.md)); EventBus/SSE are still to come.
 
 ## Overview
 

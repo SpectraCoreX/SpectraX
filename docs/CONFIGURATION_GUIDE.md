@@ -136,6 +136,19 @@ recording:
 
 ---
 
+## events
+
+```yaml
+events:
+  retention_days: 30
+```
+
+Events (`GET /api/v1/events`, SSE `/api/v1/events/stream`) are stored in the `events`
+table of `recordings.db` under `recording.recordings_dir`. Rows older than
+`retention_days` (minimum 1) are deleted at startup and then every hour.
+
+---
+
 ## security
 
 ```yaml

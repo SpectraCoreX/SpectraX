@@ -1,7 +1,7 @@
 # SpectraX Architecture
 
 **Status:** reflects **Phase 0–2** (security, repackage, DI + process inversion).  
-`/api/v1` REST is shipped (Phase 3, see [API.md](API.md)); EventBus/SSE are still to come.
+`/api/v1` REST, the EventBus and SSE (`/api/v1/events/stream`) are shipped (Phase 3, see [API.md](API.md)).
 
 ## Overview
 
@@ -154,7 +154,7 @@ Markers: `unit`, `api`, `db`, `recording`, `detection`, `slow`, `requires_mediam
 | 0 Security | Done |
 | 1 Repackage (`src/spectrax`) | Done |
 | 2 DI + lifespan + CLI | Done |
-| 3 `/api/v1` + SSE EventBus | Next |
+| 3 `/api/v1` + SSE EventBus | In progress (MediaMTX auth callback left) |
 | 4 Docs polish + first external module | Partial (this doc set updated early) |
 
 ## Contributing

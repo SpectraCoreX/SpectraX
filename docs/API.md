@@ -112,6 +112,8 @@ Breaking changes go to `/api/v2`.
 | GET | `/api/v1/stats/time` | read | `TimeStatsResponse` | `/api/stats/times` |
 | GET | `/api/v1/stats/streams/{stream_id}` | read | `StreamRecordingStats` | — |
 | GET | `/api/v1/stats/summary` | read | `RecordingSummary` | `/api/recordings/stats` |
+| GET | `/api/v1/events` | read | `EventList` | `/api/alerts` (partly) |
+| GET | `/api/v1/events/stream` | read | SSE (`text/event-stream`) | — |
 | GET | `/api/v1/system/health` | read | `Health` | — |
 | GET | `/api/v1/system/status` | read | `SystemStatus` | `/status` |
 | GET | `/api/v1/system/config` | read | `RedactedConfig` (no `security`) | — |
@@ -125,8 +127,62 @@ Notes:
   media through `/api/v1/recordings/{id}/video` and `/thumbnail`.
 - Unknown stream ids return `404` (legacy `/video/jpeg/{id}` returns a placeholder frame).
 - `/system/health` reports `degraded` when the detector manager or recordings DB is not wired.
-- Not in v1 yet: `GET /api/alerts` (superseded by `/api/v1/events`, next PR) and the
-  events/SSE and `/internal/mediamtx-auth` endpoints.
+- Not in v1: `GET /api/alerts` (superseded by `/api/v1/events`) and `/internal/mediamtx-auth`
+  (later Phase 3 PR).
+
+### Events
+
+Every event is persisted to the `events` table in the recordings DB, then pushed to live
+SSE clients. `GET /api/v1/events` and the SSE stream read the same rows and use the same
+envelope:
+
+```json
+{"v": 1, "id": "42", "type": "detection.started", "ts": "2026-12-09T10:00:00.123456+00:00",
+ "stream_id": "<stream id>", "data": {"objects": [{"class": "person", "confidence": 0.91, "bbox": [1, 2, 30, 40]}]}}
+```
+
+- `id` is a monotonic integer sent as a string. `ts` is ISO-8601 UTC. `v` is the envelope
+  version. `stream_id` matches the ids from `/api/v1/streams`.
+- Ids are allocated per process run, so a stream's id changes when the server restarts.
+
+| `type` | When | `data` |
+|--------|------|--------|
+| `stream.online` | the first frame is read after start or after a drop | `name` |
+| `stream.offline` | a connect or frame read fails, or the detector stops | `name` |
+| `detection.started` | first detection on a stream after 5 s with none | `objects` |
+| `detection.updated` | detections continue; at most one every 5 s per stream | `objects` |
+| `recording.completed` | a clip is finalized and saved | `recording_id`, `stream_name`, `duration`, `confidence`, `objects` |
+
+Events older than `events.retention_days` (default 30) are deleted at startup and then
+hourly by the recorder's cleanup loop.
+
+**`GET /api/v1/events`** returns `{"events": [...]}`, oldest first. Query parameters:
+`type`, `stream_id`, `after_id` (default 0, returns ids greater than this) and `limit`
+(1–1000, default 100). To page, pass the last `id` you received as `after_id`.
+
+**`GET /api/v1/events/stream`** is Server-Sent Events. Each message has this form:
+
+```text
+id: 42
+event: detection.started
+data: {"v": 1, "id": "42", "type": "detection.started", ...}
+```
+
+- Without `Last-Event-ID`, the stream sends only events published after you connect.
+- With a `Last-Event-ID: N` header (or the `?last_event_id=N` query fallback), the server
+  first replays every stored event with id > N, then continues live. The server subscribes
+  before it replays and skips live events it already replayed, so the boundary has no gap
+  and no duplicate. Browsers' `EventSource` sends `Last-Event-ID` on reconnect.
+- The server sends a `: keepalive` comment every 15 s.
+- A client that falls 256 events behind is disconnected. Reconnect with `Last-Event-ID`
+  to resume from the DB.
+
+```bash
+curl -N -H "Authorization: Bearer sx_…" http://127.0.0.1:8080/api/v1/events/stream
+# resume after event 41
+curl -N -H "Authorization: Bearer sx_…" -H "Last-Event-ID: 41" \
+  http://127.0.0.1:8080/api/v1/events/stream
+```
 
 ---
 
@@ -247,7 +303,6 @@ Serve a file under the configured recordings directory.
 |----------|--------|
 | `GET /paths` | **Removed** (Phase 0) — was unauthenticated side-server |
 | `POST /auth/verify` | **Removed** — MediaMTX stream verify, not API auth |
-| `/api/v1/events`, SSE `/api/v1/events/stream` | **Phase 3** — next PR |
 | `/internal/mediamtx-auth` | **Phase 3** — later PR |
 
 ---

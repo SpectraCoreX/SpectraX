@@ -29,6 +29,10 @@ adapt paths or add a 404. Put new logic in the domain handler or service, never 
   `public_router`. Admin routes add `require_admin` in the handler.
 - Errors under `/api/v1` use `{"error": {"code", "message"}}` (`spectrax/api/errors.py`,
   handlers in `create_app`). Legacy routes keep `{"detail": ...}`.
+- `GET /events` and `GET /events/stream` (SSE) live in `v1.py` and read from the
+  `EventBus` (`spectrax/events.py`, `Depends(get_event_bus)`). Publish new event types with
+  `bus.publish(type, stream_id, data)` from where the thing happens; add the type to
+  `events.EventType`. `publish` is thread-safe and never blocks on SSE clients.
 - After changing a v1 route or model, run `python scripts/export_openapi_v1.py` and commit
   `docs/openapi-v1.json`. Breaking changes go to `/api/v2`.
 
@@ -51,6 +55,7 @@ from spectrax.auth_gate import require_read, require_admin
 | `get_recordings_dir` | `app.state.recordings_dir` |
 | `get_detector_manager` | `app.state.detector_manager` |
 | `get_secrets` | `app.state.secrets` (SecretsStore) |
+| `get_event_bus` | `app.state.event_bus` (503 if missing) |
 | `require_read` / `require_admin` | Session cookie or Bearer key |
 
 **Do not** reintroduce `set_detector_manager` / `set_recordings_*` globals.
@@ -78,4 +83,6 @@ populate `app.state` at startup.
 ## Tests
 
 Use `tests.conftest.create_test_app(...)` — builds a real `create_app` with
-in-memory secrets and optional `RecordingsAPI`, no MediaMTX/torch.
+in-memory secrets and optional `RecordingsAPI` / `event_bus`, no MediaMTX/torch.
+SSE tests drive the ASGI app directly and send `http.disconnect` after a bounded read
+(`tests/test_api_events.py`); `TestClient` streaming does not end on its own.

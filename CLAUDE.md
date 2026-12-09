@@ -111,5 +111,9 @@ Never commit directly to `main`.
   `docs/openapi-v1.json` is frozen: after changing a v1 route, run
   `python scripts/export_openapi_v1.py` or `test_openapi_contract.py` fails.
   Legacy un-versioned routes stay until the dashboard moves (Phase 4).
-  Events/SSE and the MediaMTX auth callback are not shipped yet. When code
-  and docs disagree, trust the code and update docs in the same PR.
+  The MediaMTX auth callback is not shipped yet. When code and docs disagree,
+  trust the code and update docs in the same PR.
+- **Events** (`spectrax/events.py`): `EventBus.publish` runs on detector/recorder
+  threads, inserts into the `events` table of `recordings.db` (WAL), then fans out
+  to SSE queues via `call_soon_threadsafe`. Never `await` or do network I/O in it.
+  SSE tests must end the stream themselves (see `tests/test_api_events.py`).

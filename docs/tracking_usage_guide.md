@@ -349,7 +349,7 @@ sqlite3 ~/video-feed-recordings/recordings.db
 
 ## 🎓 Example Workflow
 
-1. **Start system**: `./scripts/surveillance.sh config`
+1. **Start system**: `./scripts/surveillance.sh serve`
 2. **Watch live stream**: Note interesting tracker IDs
 3. **Query later**: `python scripts/query_recordings.py tracker 5`
 4. **Analyze**: See all appearances of that object

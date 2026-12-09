@@ -31,6 +31,7 @@ from spectrax.auth_gate import require_read, require_admin
 | `get_recordings_api` | `app.state.recordings_api` (503 if missing) |
 | `get_recordings_dir` | `app.state.recordings_dir` |
 | `get_detector_manager` | `app.state.detector_manager` |
+| `get_secrets` | `app.state.secrets` (SecretsStore) |
 | `require_read` / `require_admin` | Session cookie or Bearer key |
 
 **Do not** reintroduce `set_detector_manager` / `set_recordings_*` globals.

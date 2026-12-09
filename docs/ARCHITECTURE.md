@@ -103,7 +103,10 @@ app.state.settings
 app.state.recordings_api
 app.state.recordings_dir
 app.state.detector_manager
-app.state.secrets
+app.state.secrets              # SecretsStore (select_secrets_store() if not passed)
+app.state.session_signing_key  # optional override; else read from secrets
+app.state.secure_cookies
+app.state.login_attempts       # per-app login rate-limit state
 
 # routes
 from spectrax.api.deps import get_recordings_api, get_detector_manager

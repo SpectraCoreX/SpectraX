@@ -47,9 +47,8 @@ SpectraX/
 │   ├── routes/                 # FastAPI routers (unchanged URL prefixes)
 │   ├── detection/              # detector + DetectorConfig + backends/ seam
 │   ├── recording/              # RecordingsAPI (db) + RecordingManager
-│   ├── mediamtx/               # process launch/stop + config re-exports
+│   ├── mediamtx/               # process launch/stop
 │   ├── visualizer.py           # legacy start_visualizer bridge
-│   ├── surveillance.py         # re-export cli.app
 │   └── templates/              # login, viewer, recordings
 ├── tests/                      # pytest (web-test CI suite + full-stack locals)
 ├── deploy/systemd/             # spectrax.service, mediamtx.service
@@ -104,7 +103,10 @@ app.state.settings
 app.state.recordings_api
 app.state.recordings_dir
 app.state.detector_manager
-app.state.secrets
+app.state.secrets              # SecretsStore (select_secrets_store() if not passed)
+app.state.session_signing_key  # optional override; else read from secrets
+app.state.secure_cookies
+app.state.login_attempts       # per-app login rate-limit state
 
 # routes
 from spectrax.api.deps import get_recordings_api, get_detector_manager
@@ -118,8 +120,6 @@ Tests use `create_app(...)` / `tests.conftest.create_test_app` without MediaMTX 
 - **Env:** `SPECTRAX_` + nested `__` (e.g. `SPECTRAX_NETWORK__BIND=0.0.0.0`).
 - **Secrets never in YAML** — `SecretsStore` only.
 - Class filters: `null` or `[]` → “all” (`list[str] | None`).
-
-Legacy `SurveillanceConfig` is a deprecated adapter for a few call sites.
 
 ## Auth model (Phase 0)
 

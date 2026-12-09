@@ -1,6 +1,8 @@
 """Credential management for stream (MediaMTX) and API (dashboard) secrets.
 
-Backed by :mod:`spectrax.secrets` stores. Tests use :func:`use_memory_store`.
+Every function takes the :class:`~spectrax.secrets.SecretsStore` explicitly:
+the request path reads it from ``app.state.secrets``; the CLI builds one
+with :func:`~spectrax.secrets.select_secrets_store`.
 """
 
 from __future__ import annotations
@@ -18,63 +20,10 @@ from .secrets import (
     LABEL_SESSION_KEY,
     LABEL_VIEWER,
     KNOWN_LABELS,
-    MemorySecretsStore,
     SecretsStore,
-    select_secrets_store,
 )
 
 ALL_SECRET_LABELS = KNOWN_LABELS
-
-# Process-wide default store (tests override via use_memory_store)
-_store: Optional[SecretsStore] = None
-_memory_mode: bool = False
-
-
-def get_store() -> SecretsStore:
-    """Return the active secrets store (lazy-selected)."""
-    global _store
-    if _store is None:
-        _store = select_secrets_store("memory" if _memory_mode else None)
-    return _store
-
-
-def set_store(store: SecretsStore) -> None:
-    """Install a process-wide secrets store (tests / app factory)."""
-    global _store, _memory_mode
-    _store = store
-    _memory_mode = isinstance(store, MemorySecretsStore)
-
-
-def use_memory_store(enabled: bool = True) -> Dict[str, str]:
-    """Enable an in-memory secrets backend for tests. Returns the backing dict."""
-    global _store, _memory_mode
-    if enabled:
-        mem = MemorySecretsStore()
-        _store = mem
-        _memory_mode = True
-        return mem._data
-    _store = None
-    _memory_mode = False
-    return {}
-
-
-def reset_memory_store() -> None:
-    """Clear and disable the in-memory store."""
-    global _store, _memory_mode
-    _store = None
-    _memory_mode = False
-
-
-def _get_password(label: str) -> Optional[str]:
-    return get_store().get(label)
-
-
-def _set_password(label: str, value: str) -> None:
-    get_store().set(label, value)
-
-
-def _delete_password(label: str) -> None:
-    get_store().delete(label)
 
 
 def rand_secret() -> str:
@@ -82,38 +31,38 @@ def rand_secret() -> str:
     return secrets.token_urlsafe(24)
 
 
-def get_secret(label: str) -> str:
+def get_secret(store: SecretsStore, label: str) -> str:
     """Fetch or generate a secret stored in the active store."""
-    secret = _get_password(label)
+    secret = store.get(label)
     if not secret:
         secret = rand_secret()
-        _set_password(label, secret)
+        store.set(label, secret)
     return secret
 
 
-def get_credentials() -> Dict[str, str]:
+def get_credentials(store: SecretsStore) -> Dict[str, str]:
     """Return publisher and viewer stream credentials (MediaMTX)."""
     return {
         "publish_user": "publisher",
-        "publish_pass": get_secret(LABEL_PUBLISHER),
+        "publish_pass": get_secret(store, LABEL_PUBLISHER),
         "read_user": "viewer",
-        "read_pass": get_secret(LABEL_VIEWER),
+        "read_pass": get_secret(store, LABEL_VIEWER),
     }
 
 
-def reset_creds() -> None:
+def reset_creds(store: SecretsStore) -> None:
     """Clear all stored secrets (stream + API + session)."""
     for label in ALL_SECRET_LABELS:
-        _delete_password(label)
+        store.delete(label)
 
 
-def get_or_create_session_signing_key() -> str:
+def get_or_create_session_signing_key(store: SecretsStore) -> str:
     """Return the session cookie signing key, generating once if missing."""
-    existing = _get_password(LABEL_SESSION_KEY)
+    existing = store.get(LABEL_SESSION_KEY)
     if existing:
         return existing
     key = secrets.token_urlsafe(32)
-    _set_password(LABEL_SESSION_KEY, key)
+    store.set(LABEL_SESSION_KEY, key)
     return key
 
 
@@ -135,28 +84,28 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
-def set_admin_password(password: str) -> None:
+def set_admin_password(store: SecretsStore, password: str) -> None:
     """Store argon2 hash of the admin dashboard password."""
     if not password or len(password) < 8:
         raise ValueError("Admin password must be at least 8 characters")
-    _set_password(LABEL_ADMIN_HASH, hash_password(password))
+    store.set(LABEL_ADMIN_HASH, hash_password(password))
 
 
-def get_admin_password_hash() -> Optional[str]:
+def get_admin_password_hash(store: SecretsStore) -> Optional[str]:
     """Return admin password hash, or None if not configured."""
-    return _get_password(LABEL_ADMIN_HASH)
+    return store.get(LABEL_ADMIN_HASH)
 
 
-def verify_admin_password(password: str) -> bool:
+def verify_admin_password(store: SecretsStore, password: str) -> bool:
     """Check password against stored admin hash. False if unset or wrong."""
-    stored = get_admin_password_hash()
+    stored = get_admin_password_hash(store)
     if not stored:
         return False
     return verify_password(password, stored)
 
 
-def _load_api_keys() -> List[Dict[str, Any]]:
-    raw = _get_password(LABEL_API_KEYS)
+def _load_api_keys(store: SecretsStore) -> List[Dict[str, Any]]:
+    raw = store.get(LABEL_API_KEYS)
     if not raw:
         return []
     try:
@@ -168,11 +117,11 @@ def _load_api_keys() -> List[Dict[str, Any]]:
     return []
 
 
-def _save_api_keys(entries: List[Dict[str, Any]]) -> None:
-    _set_password(LABEL_API_KEYS, json.dumps(entries))
+def _save_api_keys(store: SecretsStore, entries: List[Dict[str, Any]]) -> None:
+    store.set(LABEL_API_KEYS, json.dumps(entries))
 
 
-def create_api_key(name: str, scope: str = "read") -> str:
+def create_api_key(store: SecretsStore, name: str, scope: str = "read") -> str:
     """Create an API key. Returns the raw key once (sx_...). Stores only the hash."""
     if scope not in ("read", "admin"):
         raise ValueError("scope must be 'read' or 'admin'")
@@ -187,23 +136,23 @@ def create_api_key(name: str, scope: str = "read") -> str:
         "created_at": datetime.now(timezone.utc).isoformat(),
         "revoked_at": None,
     }
-    entries = _load_api_keys()
+    entries = _load_api_keys(store)
     entries.append(entry)
-    _save_api_keys(entries)
+    _save_api_keys(store, entries)
     return raw
 
 
-def list_api_keys(include_revoked: bool = False) -> List[Dict[str, Any]]:
+def list_api_keys(store: SecretsStore, include_revoked: bool = False) -> List[Dict[str, Any]]:
     """List API key metadata (never includes raw secrets)."""
-    entries = _load_api_keys()
+    entries = _load_api_keys(store)
     if include_revoked:
         return list(entries)
     return [e for e in entries if not e.get("revoked_at")]
 
 
-def revoke_api_key(key_id: str) -> bool:
+def revoke_api_key(store: SecretsStore, key_id: str) -> bool:
     """Revoke an API key by id. Returns True if found."""
-    entries = _load_api_keys()
+    entries = _load_api_keys(store)
     found = False
     now = datetime.now(timezone.utc).isoformat()
     for entry in entries:
@@ -212,7 +161,7 @@ def revoke_api_key(key_id: str) -> bool:
                 entry["revoked_at"] = now
             found = True
     if found:
-        _save_api_keys(entries)
+        _save_api_keys(store, entries)
     return found
 
 

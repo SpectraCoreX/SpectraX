@@ -14,7 +14,7 @@ logger = logging.getLogger('db-connection-test')
 
 # Import relevant modules
 from spectrax.recording.db import RecordingsAPI
-from spectrax.recorder import RecordingManager
+from spectrax.recording.recorder import RecordingManager
 
 def test_db_connection():
     """Test database connection with expanded paths."""

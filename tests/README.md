@@ -77,7 +77,7 @@ Common test fixtures are defined in `conftest.py`:
 
 ```python
 import pytest
-from spectrax.recorder import RecordingManager
+from spectrax.recording.recorder import RecordingManager
 
 @pytest.mark.unit
 @pytest.mark.recording

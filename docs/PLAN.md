@@ -1,6 +1,6 @@
 # SpectraX Modernization & Re-architecture Plan
 
-> Status: **Phase 0–1 on `main`** · **Phase 2 in progress on `feat/phase-2`** ·
+> Status: **Phase 0–2 on `main`** · Phase 3 not started ·
 > Written 2026-08-09 · Phase 1 merged 2026-08-10 · Phase 2 started 2026-08-10
 >
 > Sources: full-codebase survey, security audit, and architecture design produced 2026-08-09;
@@ -252,7 +252,7 @@ Checklist (maps to original items):
 ### Phase 1 — Repackage — days
 Mechanical only, no logic changes.
 
-**Status: implemented on branch `feat/phase-1-repackage` (merge pending).**
+**Status: merged to `main`.**
 
 1. `pyproject.toml` (setuptools backend, `requires-python >= 3.11`, console scripts
    `spectrax` + `surveillance` alias); delete `setup.py`, `cli.py` shim, and the
@@ -279,9 +279,15 @@ URLs, Phase 0 tests as the regression net.
 3. pydantic-settings `SpectraXSettings`. — **done**
 4. `SecretsStore` (file/keyring/memory) + credentials facade. — **done**
 5. systemd units in `deploy/systemd/`. — **done**
-6. Package moves: `recording/`, `detection/`, `mediamtx/`; shims for old imports. — **done**
+6. Package moves: `recording/`, `detection/`, `mediamtx/`. — **done** (old-import shims
+   deleted in the cleanup below)
 7. Production lifespan owns MediaMTX child + detection/recording (`spectrax.runtime`). — **done**
-8. Fat `SurveillanceSystem` deleted; `surveillance.py` is a thin re-export of `cli`. — **done**
+8. Fat `SurveillanceSystem` deleted; `surveillance.py` re-export later deleted (the
+   `surveillance` console script points at `spectrax.cli:app`). — **done**
+9. Cleanup (`refactor/phase-2-cleanup`): secrets store, signing key, cookie flag and login
+   rate limit injected via `app.state` (no module globals); compat shims, `SurveillanceConfig`
+   and dead MediaMTX helpers removed; `serve` fails loudly on credential errors; lifespan
+   uses `await asyncio.sleep`; viewer feed cards use `/video/jpeg/{id}`. — **done**
 
 *Ships: the headless-Linux-deployable core; macOS dev flow intact.*
 
@@ -331,7 +337,7 @@ URLs, Phase 0 tests as the regression net.
       no plaintext creds in URLs; `/paths` side-server gone.
 - [ ] `pip install -e .` works from repo root; no `sys.path`/`PYTHONPATH` hacks;
       Python ≥3.11; deps current with lockfile; CI green on macOS + Ubuntu.
-- [ ] Zero mutable module globals in routers; `create_app()` factory; config validated at
+- [x] Zero mutable module globals in routers; `create_app()` factory; config validated at
       startup; secrets work on headless Linux via `FileSecretsStore`.
 - [ ] `/api/v1` versioned contract published (OpenAPI); SSE events with replay;
       one external module consuming it.
@@ -353,18 +359,18 @@ URLs, Phase 0 tests as the regression net.
 
 ## 8. Phase 0 success criteria (ship gate)
 
-- [ ] Unauthenticated requests to `/status`, `/api/recordings`, `/video/stream`,
+- [x] Unauthenticated requests to `/status`, `/api/recordings`, `/video/stream`,
       `/video/jpeg/{id}`, `/recordings/{file}`, and `DELETE /api/recordings/{id}` return
       401/403, not 2xx.
-- [ ] Read session cookie or Bearer allows GETs (JSON + MJPEG + file media); only admin
+- [x] Read session cookie or Bearer allows GETs (JSON + MJPEG + file media); only admin
       can DELETE.
-- [ ] `POST /auth/verify` is gone; login rate-limited; secret compares use
+- [x] `POST /auth/verify` is gone; login rate-limited; secret compares use
       `secrets.compare_digest`.
-- [ ] No 500 body leaks paths/exception text; missing recording → 404 not 500.
-- [ ] Templates do not interpolate untrusted names into `innerHTML`; list/DELETE use
+- [x] No 500 body leaks paths/exception text; missing recording → 404 not 500.
+- [x] Templates do not interpolate untrusted names into `innerHTML`; list/DELETE use
       `/api/recordings`.
-- [ ] `rtspEncryption: strict` with TLS; no `user:pass@` in CLI URLs; reveal command exists.
-- [ ] `/paths` side-server gone; default bind `127.0.0.1`.
-- [ ] CI green on Ubuntu 3.11/3.12 (web-test stack, no torch).
-- [ ] `reset` wipes stream secrets **and** admin hash, API keys, session signing key.
-- [ ] Fail-closed when admin password unset.
+- [x] `rtspEncryption: strict` with TLS; no `user:pass@` in CLI URLs; reveal command exists.
+- [x] `/paths` side-server gone; default bind `127.0.0.1`.
+- [x] CI green on Ubuntu 3.11/3.12 (web-test stack, no torch).
+- [x] `reset` wipes stream secrets **and** admin hash, API keys, session signing key.
+- [x] Fail-closed when admin password unset.

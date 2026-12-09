@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse
 
 from spectrax.auth_gate import AuthMiddleware, AuthPrincipal, require_read
 from spectrax.config import SpectraXSettings, load_settings
+from spectrax.secrets import SecretsStore, select_secrets_store
 from spectrax.routes import (
     auth_router,
     files_router,
@@ -50,7 +51,8 @@ async def _default_lifespan(app: FastAPI):
 def create_app(
     *,
     settings: Optional[SpectraXSettings] = None,
-    secrets: Any = None,
+    secrets: Optional[SecretsStore] = None,
+    session_signing_key: Optional[str] = None,
     recordings_api: Any = None,
     recordings_dir: Optional[str | Path] = None,
     detector_manager: Any = None,
@@ -63,6 +65,9 @@ def create_app(
 
     Does not import torch/opencv. Callers that need detection wire
     ``detector_manager`` after construction or via a custom lifespan.
+
+    ``secrets`` defaults to :func:`select_secrets_store` (keyring on macOS,
+    0600 file elsewhere). ``session_signing_key`` overrides the stored key.
     """
     if settings is None:
         settings = load_settings(None)
@@ -70,7 +75,9 @@ def create_app(
     app = FastAPI(title=title, lifespan=lifespan or _default_lifespan)
 
     app.state.settings = settings
-    app.state.secrets = secrets
+    app.state.secrets = secrets if secrets is not None else select_secrets_store()
+    app.state.session_signing_key = session_signing_key
+    app.state.login_attempts = {}
     app.state.recordings_api = recordings_api
     app.state.recordings_dir = str(recordings_dir) if recordings_dir else None
     app.state.detector_manager = detector_manager

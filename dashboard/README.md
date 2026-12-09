@@ -12,7 +12,7 @@ Use the **integrated dashboard** served by the FastAPI app (same origin, session
 
 ```bash
 # After: spectrax admin set-password
-./scripts/surveillance.sh config
+./scripts/surveillance.sh serve
 # Open http://127.0.0.1:8080/login
 ```
 

@@ -49,16 +49,15 @@ def test_file_store_rejects_world_readable(tmp_path: Path):
 def test_credentials_facade_uses_memory(monkeypatch: pytest.MonkeyPatch):
     from spectrax import credentials as creds
 
-    creds.use_memory_store(True)
-    creds.set_admin_password("test-password-123")
-    assert creds.verify_admin_password("test-password-123")
-    assert not creds.verify_admin_password("wrong-password")
-    raw = creds.create_api_key("t", scope="read")
+    store = MemorySecretsStore()
+    creds.set_admin_password(store, "test-password-123")
+    assert creds.verify_admin_password(store, "test-password-123")
+    assert not creds.verify_admin_password(store, "wrong-password")
+    raw = creds.create_api_key(store, "t", scope="read")
     assert raw.startswith("sx_")
-    assert len(creds.list_api_keys()) == 1
-    creds.reset_creds()
-    assert creds.get_admin_password_hash() is None
-    creds.reset_memory_store()
+    assert len(creds.list_api_keys(store)) == 1
+    creds.reset_creds(store)
+    assert creds.get_admin_password_hash(store) is None
 
 
 def test_select_secrets_store_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

@@ -21,8 +21,8 @@ async def login_page(request: Request):
 @router.get("/", response_class=HTMLResponse)
 async def index(request: Request):
     """Render the main viewer page."""
-    # Template expects feed context; empty defaults until detector injects real feeds
-    # (Phase 2 will pass detector state via Depends).
+    # Feeds are not injected yet: the page shows the default /video/stream and
+    # polls /status. Wiring detector feeds here belongs to the Phase 4 dashboard rewrite.
     context = {
         "request": request,
         "feeds": {},

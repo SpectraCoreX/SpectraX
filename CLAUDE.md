@@ -22,16 +22,21 @@ before running anything. `scripts/surveillance.sh` auto-activates it.
 
 ```bash
 python3 -m venv venv && source venv/bin/activate
-pip install -e ".[dev]"                 # full stack (torch, etc.)
+pip install -e ".[cv,dev]"              # full stack (opencv, torch, etc.)
 # or, for API tests only (no torch):
 pip install -e ".[web-test,dev]"
 ```
 
 MediaMTX must be on `PATH` (`brew install mediamtx`); the launcher hard-fails without it.
-There are no env vars to configure — all config lives in `config/spectrax.yml`.
-Credentials are generated at runtime into the OS keychain (service
-`video-feed-mediamtx` — name kept for Phase 0 compatibility), never into files;
-`spectrax reset` wipes them.
+Config lives in `config/spectrax.yml`; any field can be overridden with a
+`SPECTRAX_` env var using `__` for nesting (e.g. `SPECTRAX_NETWORK__BIND=0.0.0.0`).
+Two more env vars: `SPECTRAX_STATE_DIR` (runtime state; default
+`~/Library/Application Support/spectrax` on macOS, `~/.local/share/spectrax`
+elsewhere) and `SPECTRAX_SECRETS_BACKEND` (`auto` | `keyring` | `file`).
+Credentials are generated at runtime into a `SecretsStore`: with `auto`, macOS
+uses the OS keychain (service `video-feed-mediamtx`, name kept for Phase 0
+compatibility) and Linux uses a mode-0600 file at `$SPECTRAX_STATE_DIR/secrets.yml`.
+Never put them in the config file. `spectrax reset` wipes them.
 
 ## Running
 
@@ -89,14 +94,17 @@ Never commit directly to `main`.
 - **Routes use DI via `app.state` + `api/deps.py`.** Wire services in
   `create_app` / production lifespan (`runtime.py`). New endpoints go in
   `routes/` and take `Depends(get_*)`. See `src/spectrax/routes/README.md`.
+  Auth state is per-app too: `app.state.secrets` (SecretsStore),
+  `session_signing_key`, `secure_cookies`, `login_attempts`. `credentials.*`
+  functions take the store explicitly; there is no module-global store.
 - **Two class filters that look alike**: `detection.filters.classes` controls
   what is *detected*, `recording.record_objects` controls what is *recorded*.
   `null` or `[]` means "all" for both (settings normalize `[]` → `None`).
 - **`recording.codec` must be `avc1`** — `mp4v` produces clips the browser
   player cannot play. Re-verify playback after any OpenCV bump.
 - **RTSPS uses a self-signed cert** generated at runtime (`server.crt` /
-  `server.key` / `mediamtx.yml` are gitignored); clients will show security
-  warnings. API auth is session cookie or bearer API key (Phase 0).
+  `server.key` at the repo root, gitignored); clients will show security
+  warnings. The generated `mediamtx.yml` is written under `state_dir()`. API auth is session cookie or bearer API key (Phase 0).
 - **Path helpers** for config/models/TLS live in `spectrax.paths` — do not
   reintroduce `Path(__file__).parent.parent / "config"`.
 - **Docs reflect Phase 0–2.** Phase 3 (`/api/v1`, SSE) is not shipped. When code

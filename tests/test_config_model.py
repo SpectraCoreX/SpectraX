@@ -9,7 +9,6 @@ from pydantic import ValidationError
 
 from spectrax.config import (
     SpectraXSettings,
-    SurveillanceConfig,
     load_settings,
 )
 from spectrax.paths import default_config_path
@@ -81,18 +80,3 @@ def test_recordings_dir_expands_home():
     path = settings.recording.expanded_recordings_dir()
     assert "~" not in path
     assert path.endswith("video-feed-recordings") or "video-feed-recordings" in path
-
-
-def test_surveillance_config_adapter_bind():
-    sc = SurveillanceConfig()
-    assert sc.get_bind_address() == "127.0.0.1"
-    assert sc.get_detection_port() == 8080
-
-
-def test_surveillance_config_adapter_from_file():
-    path = default_config_path()
-    sc = SurveillanceConfig(path)
-    assert sc.get_bind_address() == "127.0.0.1"
-    # Adapter maps None → [] for "record all" legacy callers
-    objects = sc.get_record_objects()
-    assert isinstance(objects, list)

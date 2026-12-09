@@ -15,6 +15,7 @@ from spectrax import runtime
 from spectrax.app import create_app
 from spectrax.config import SpectraXSettings
 from spectrax.runtime import build_viewer_rtsp_urls, make_production_lifespan
+from spectrax.secrets import MemorySecretsStore
 
 
 pytestmark = pytest.mark.unit
@@ -63,7 +64,12 @@ def test_lifespan_skips_mediamtx_and_detection():
     lifespan = make_production_lifespan(
         settings, manage_mediamtx=False, start_detection=False
     )
-    app = create_app(settings=settings, lifespan=lifespan, enable_auth=False)
+    app = create_app(
+        settings=settings,
+        secrets=MemorySecretsStore(),
+        lifespan=lifespan,
+        enable_auth=False,
+    )
     with TestClient(app) as client:
         # login page public
         r = client.get("/login")
@@ -202,3 +208,59 @@ def test_max_storage_gb_reaches_recording_manager(tmp_path, monkeypatch):
     )
     runtime.start_detection_stack(settings)
     assert captured["max_storage_gb"] == 2.5
+
+
+# --- serve error handling / async lifespan -----------------------------------
+
+
+def test_serve_exits_nonzero_when_credentials_fail(monkeypatch):
+    """serve must report a credentials failure and exit 1, not start the server."""
+    from typer.testing import CliRunner
+
+    import uvicorn
+
+    from spectrax import cli, credentials
+
+    def boom(_store):
+        raise PermissionError("secrets file mode is 0o644")
+
+    started = []
+    monkeypatch.setattr(cli, "select_secrets_store", MemorySecretsStore)
+    monkeypatch.setattr(credentials, "get_credentials", boom)
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: started.append(True))
+
+    result = CliRunner().invoke(cli.app, ["serve", "--no-mediamtx", "--no-detection"])
+
+    assert result.exit_code == 1
+    assert "0o644" in result.output
+    assert started == []
+
+
+def test_lifespan_waits_for_mediamtx_without_blocking(monkeypatch):
+    """The MediaMTX settle delay must be awaited, not time.sleep in the event loop."""
+    import asyncio
+    import time
+
+    def blocking_sleep(_seconds):
+        raise AssertionError("time.sleep called inside async lifespan")
+
+    awaited = []
+
+    async def fake_async_sleep(seconds):
+        awaited.append(seconds)
+
+    monkeypatch.setattr(time, "sleep", blocking_sleep)
+    monkeypatch.setattr(asyncio, "sleep", fake_async_sleep)
+    monkeypatch.setattr(runtime, "start_mediamtx_for_settings", lambda *_: MagicMock())
+    monkeypatch.setattr("spectrax.mediamtx.process.stop", lambda _proc: None)
+
+    settings = SpectraXSettings(detection={"enabled": False}, recording={"enabled": False})
+    lifespan = make_production_lifespan(settings, manage_mediamtx=True, start_detection=False)
+    app = create_app(settings=settings, secrets=MemorySecretsStore(), lifespan=lifespan)
+
+    async def run():
+        async with lifespan(app):
+            pass
+
+    asyncio.run(run())
+    assert awaited == [1.0]

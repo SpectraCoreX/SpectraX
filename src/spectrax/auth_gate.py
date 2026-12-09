@@ -1,8 +1,10 @@
 """API authentication: signed session cookies and bearer API keys.
 
-Phase 0 auth for the existing FastAPI app. Secrets live in the OS keyring
-(see credentials.py). Browser clients use HttpOnly session cookies so MJPEG
-<img> tags work without Authorization headers. Machine clients use
+Request-scoped state comes from ``app.state`` (set by ``create_app``):
+``secrets`` (SecretsStore), ``session_signing_key`` (optional override),
+``secure_cookies`` and ``login_attempts`` (rate-limit dict). Browser clients
+use HttpOnly session cookies so MJPEG <img> tags work without Authorization
+headers. Machine clients use
 Authorization: Bearer sx_<token>.
 """
 
@@ -21,6 +23,7 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from . import credentials as creds_mod
+from .secrets import SecretsStore
 
 logger = logging.getLogger(__name__)
 
@@ -39,12 +42,9 @@ PUBLIC_PATHS = frozenset({
     "/redoc",
 })
 
-# In-memory login rate limiter: key -> list of attempt timestamps
-_login_attempts: dict[str, list[float]] = {}
-
-# Test/override hooks
-_force_secure_cookie: Optional[bool] = None
-_signing_key_override: Optional[str] = None
+# Per-app login rate-limit state (``app.state.login_attempts``):
+# client key -> attempt timestamps. ponytail: in-process only, resets on restart.
+LoginAttempts = dict[str, list[float]]
 
 
 @dataclass(frozen=True)
@@ -56,45 +56,26 @@ class AuthPrincipal:
     via: str  # "session" | "bearer"
 
 
-def reset_auth_state() -> None:
-    """Reset module state between tests."""
-    global _login_attempts, _force_secure_cookie, _signing_key_override
-    _login_attempts = {}
-    _force_secure_cookie = None
-    _signing_key_override = None
+def _get_signing_key(request: Request) -> str:
+    override = getattr(request.app.state, "session_signing_key", None)
+    if override is not None:
+        return override
+    return creds_mod.get_or_create_session_signing_key(request.app.state.secrets)
 
 
-def set_signing_key_override(key: Optional[str]) -> None:
-    """Inject session signing key for tests (bypasses keyring)."""
-    global _signing_key_override
-    _signing_key_override = key
+def _serializer(request: Request) -> URLSafeTimedSerializer:
+    return URLSafeTimedSerializer(_get_signing_key(request), salt="spectrax-session-v1")
 
 
-def set_secure_cookie(secure: Optional[bool]) -> None:
-    """Override Secure cookie flag (None = derive from request)."""
-    global _force_secure_cookie
-    _force_secure_cookie = secure
-
-
-def _get_signing_key() -> str:
-    if _signing_key_override is not None:
-        return _signing_key_override
-    return creds_mod.get_or_create_session_signing_key()
-
-
-def _serializer() -> URLSafeTimedSerializer:
-    return URLSafeTimedSerializer(_get_signing_key(), salt="spectrax-session-v1")
-
-
-def create_session_token(scope: str = "admin") -> str:
+def create_session_token(request: Request, scope: str = "admin") -> str:
     """Create a signed session payload for the dashboard admin."""
-    return _serializer().dumps({"sub": "admin", "scope": scope})
+    return _serializer(request).dumps({"sub": "admin", "scope": scope})
 
 
-def read_session_token(token: str) -> Optional[dict[str, Any]]:
+def read_session_token(request: Request, token: str) -> Optional[dict[str, Any]]:
     """Validate and decode a session token. Returns None if invalid/expired."""
     try:
-        return _serializer().loads(token, max_age=SESSION_MAX_AGE)
+        return _serializer(request).loads(token, max_age=SESSION_MAX_AGE)
     except (BadSignature, SignatureExpired):
         return None
 
@@ -104,9 +85,9 @@ def hash_api_key(raw_key: str) -> str:
     return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
 
 
-def verify_api_key(raw_key: str) -> Optional[AuthPrincipal]:
-    """Look up a bearer key against the keyring blob. Constant-time compare."""
-    entries = creds_mod.list_api_keys(include_revoked=True)
+def verify_api_key(store: SecretsStore, raw_key: str) -> Optional[AuthPrincipal]:
+    """Look up a bearer key against the stored blob. Constant-time compare."""
+    entries = creds_mod.list_api_keys(store, include_revoked=True)
     candidate = hash_api_key(raw_key)
     for entry in entries:
         stored = entry.get("hash", "")
@@ -132,7 +113,7 @@ def authenticate_request(request: Request) -> Optional[AuthPrincipal]:
     if auth_header.lower().startswith("bearer "):
         token = auth_header[7:].strip()
         if token:
-            principal = verify_api_key(token)
+            principal = verify_api_key(request.app.state.secrets, token)
             if principal is not None:
                 return principal
             # Invalid bearer — do not fall through to cookie (explicit auth attempt)
@@ -140,7 +121,7 @@ def authenticate_request(request: Request) -> Optional[AuthPrincipal]:
 
     cookie = request.cookies.get(COOKIE_NAME)
     if cookie:
-        payload = read_session_token(cookie)
+        payload = read_session_token(request, cookie)
         if payload and payload.get("sub"):
             scope = payload.get("scope", "admin")
             if scope not in ("read", "admin"):
@@ -162,32 +143,30 @@ def require_scope(principal: Optional[AuthPrincipal], needed: str) -> AuthPrinci
     return principal
 
 
-def check_login_rate_limit(client_key: str) -> None:
+def check_login_rate_limit(attempts_by_client: LoginAttempts, client_key: str) -> None:
     """Raise 429 if client has exceeded login attempt budget."""
     now = time.time()
     window_start = now - LOGIN_RATE_WINDOW
-    attempts = [t for t in _login_attempts.get(client_key, []) if t >= window_start]
-    _login_attempts[client_key] = attempts
+    attempts = [t for t in attempts_by_client.get(client_key, []) if t >= window_start]
+    attempts_by_client[client_key] = attempts
     if len(attempts) >= LOGIN_RATE_LIMIT:
         raise HTTPException(status_code=429, detail="Too many login attempts")
 
 
-def record_login_attempt(client_key: str) -> None:
+def record_login_attempt(attempts_by_client: LoginAttempts, client_key: str) -> None:
     """Record a failed login attempt for rate limiting."""
     now = time.time()
-    attempts = _login_attempts.setdefault(client_key, [])
+    attempts = attempts_by_client.setdefault(client_key, [])
     attempts.append(now)
 
 
-def clear_login_attempts(client_key: str) -> None:
+def clear_login_attempts(attempts_by_client: LoginAttempts, client_key: str) -> None:
     """Clear rate-limit history after a successful login."""
-    _login_attempts.pop(client_key, None)
+    attempts_by_client.pop(client_key, None)
 
 
 def cookie_secure_flag(request: Request) -> bool:
     """Whether Set-Cookie should include Secure."""
-    if _force_secure_cookie is not None:
-        return _force_secure_cookie
     # Explicit config flag via request app state if present
     flag = getattr(request.app.state, "secure_cookies", None)
     if flag is not None:

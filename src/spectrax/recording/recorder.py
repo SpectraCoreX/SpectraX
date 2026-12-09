@@ -31,7 +31,8 @@ class RecordingManager:
         target_fps: int = 30,               # Target FPS for recordings
         codec: str = 'avc1',                # Video codec (H.264/AVC for browser compatibility)
         max_storage_gb: float = 10.0,       # Max storage in GB before cleanup
-        record_objects: List[str] = []      # List of object classes to record (empty means all)
+        record_objects: List[str] = [],     # List of object classes to record (empty means all)
+        event_bus: Optional[Any] = None     # spectrax.events.EventBus
     ):
         """Initialize the recording manager.
         
@@ -78,6 +79,7 @@ class RecordingManager:
         self._lock = threading.RLock()
         self.running = False
         self.cleanup_thread = None
+        self.event_bus = event_bus
         
         # Initialize database
         self._init_database()
@@ -526,6 +528,7 @@ class RecordingManager:
                     tracker_ids_json
                 ))
                 self.db_conn.commit()
+                db_id = cursor.lastrowid
                 
                 # Remove from active recordings
                 del self.active_recordings[recording_id]
@@ -533,6 +536,19 @@ class RecordingManager:
                 logger.info(f"Finalized recording {recording_id} (duration: {duration:.2f}s, frames: {recording['frame_count']})")
             except Exception as e:
                 logger.error(f"Failed to save recording {recording_id} to database: {e}")
+                return
+            
+            if self.event_bus:
+                try:
+                    self.event_bus.publish("recording.completed", stream_id, {
+                        "recording_id": db_id,
+                        "stream_name": recording['stream_name'],
+                        "duration": duration,
+                        "confidence": recording['confidence'],
+                        "objects": recording['objects'],
+                    })
+                except Exception:
+                    logger.exception(f"Failed to publish recording.completed for {recording_id}")
         
     def get_recording_stats(self) -> Dict:
         """Get statistics about active recordings and buffers.
@@ -585,6 +601,9 @@ class RecordingManager:
                 
                 if not self.running:
                     break
+                
+                if self.event_bus:
+                    self.event_bus.prune()
                     
                 total_size = sum(f.stat().st_size for f in self.recordings_dir.glob('**/*') if f.is_file())
                 

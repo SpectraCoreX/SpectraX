@@ -66,6 +66,7 @@ def create_app(
     recordings_api: Any = None,
     recordings_dir: Optional[str | Path] = None,
     detector_manager: Any = None,
+    event_bus: Any = None,
     enable_auth: bool = True,
     secure_cookies: bool = False,
     lifespan: Any = None,
@@ -91,6 +92,7 @@ def create_app(
     app.state.recordings_api = recordings_api
     app.state.recordings_dir = str(recordings_dir) if recordings_dir else None
     app.state.detector_manager = detector_manager
+    app.state.event_bus = event_bus
     app.state.secure_cookies = secure_cookies
 
     bind = settings.network.bind

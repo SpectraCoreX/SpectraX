@@ -193,7 +193,8 @@ v1 errors use `{"error": {"code", "message"}}`. Frozen OpenAPI: [docs/openapi-v1
 | GET | `/api/streams` | read | Streams + recording stats |
 | GET | `/recordings/{path}` | read | File/thumbnail (path-safe) |
 
-`/paths` was removed in Phase 0. Events/SSE under `/api/v1` land in the next Phase 3 PR.
+`/paths` was removed in Phase 0. Events: `GET /api/v1/events` (history) and
+`GET /api/v1/events/stream` (SSE with `Last-Event-ID` replay).
 
 Full reference: [docs/API.md](docs/API.md).
 

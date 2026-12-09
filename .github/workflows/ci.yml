@@ -41,6 +41,14 @@ jobs:
             src/spectrax/routes/files.py \
             src/spectrax/routes/recordings.py \
             src/spectrax/routes/video.py \
+            src/spectrax/routes/v1.py \
+            src/spectrax/routes/statistics.py \
+            src/spectrax/routes/__init__.py \
+            src/spectrax/api/errors.py \
+            src/spectrax/api/models.py \
+            scripts/export_openapi_v1.py \
+            tests/test_api_v1.py \
+            tests/test_openapi_contract.py \
             tests/test_api_characterization.py \
             tests/test_auth.py \
             tests/test_config_security.py \
@@ -58,6 +66,8 @@ jobs:
         run: |
           pytest \
             tests/test_api_characterization.py \
+            tests/test_api_v1.py \
+            tests/test_openapi_contract.py \
             tests/test_auth.py \
             tests/test_config_security.py \
             tests/test_config_model.py \

@@ -23,6 +23,7 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from . import credentials as creds_mod
+from .api.errors import error_response, is_v1_path
 from .secrets import SecretsStore
 
 logger = logging.getLogger(__name__)
@@ -36,6 +37,7 @@ LOGIN_RATE_WINDOW = 60  # seconds
 PUBLIC_PATHS = frozenset({
     "/auth/login",
     "/auth/logout",
+    "/api/v1/auth/login",
     "/login",
     "/docs",
     "/openapi.json",
@@ -219,6 +221,13 @@ def path_is_page(path: str) -> bool:
     return path in ("/", "/recordings.html", "/login")
 
 
+def _unauthorized(path: str, message: str) -> JSONResponse:
+    """401 in the v1 error envelope, or the legacy ``detail`` shape."""
+    if is_v1_path(path):
+        return error_response(401, message)
+    return JSONResponse(status_code=401, content={"detail": message})
+
+
 class AuthMiddleware(BaseHTTPMiddleware):
     """Reject unauthenticated requests except public auth/login routes."""
 
@@ -232,16 +241,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
             # Invalid bearer present
             auth_header = request.headers.get("Authorization") or ""
             if auth_header.lower().startswith("bearer "):
-                return JSONResponse(
-                    status_code=401,
-                    content={"detail": "Invalid or revoked API key"},
-                )
-            if wants_html(request) and request.method == "GET":
+                return _unauthorized(path, "Invalid or revoked API key")
+            if wants_html(request) and request.method == "GET" and not is_v1_path(path):
                 return RedirectResponse(url="/login", status_code=303)
-            return JSONResponse(
-                status_code=401,
-                content={"detail": "Authentication required"},
-            )
+            return _unauthorized(path, "Authentication required")
 
         request.state.principal = principal
         return await call_next(request)

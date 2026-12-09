@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from spectrax import credentials as creds_mod
 from spectrax.api import models
 from spectrax.recording.db import RecordingsAPI
+from spectrax.routes.auth import LoginResponse
 from tests.conftest import create_test_app
 
 pytestmark = pytest.mark.api
@@ -194,7 +195,7 @@ def test_v1_invalid_bearer_rejected(v1_client):
 def test_v1_login_is_public_and_sets_session(v1_client):
     r = v1_client.post("/api/v1/auth/login", json={"password": PASSWORD})
     assert r.status_code == 200
-    models.LoginResponse.model_validate(r.json())
+    LoginResponse.model_validate(r.json())
     assert v1_client.get("/api/v1/streams").status_code == 200
     assert v1_client.get("/api/streams").status_code == 200  # same cookie on legacy
 
@@ -342,3 +343,27 @@ def test_legacy_routes_still_work(v1_client):
         "/video/jpeg/cam1",
     ):
         assert v1_client.get(path, headers=headers).status_code == 200, path
+
+
+def test_v1_server_error_envelope_has_no_leak(v1_client, monkeypatch, test_recordings_dir):
+    def boom(self, **kwargs):
+        raise RuntimeError(f"sqlite failed at {test_recordings_dir}/secret.db")
+
+    monkeypatch.setattr(RecordingsAPI, "get_recordings", boom)
+    r = v1_client.get("/api/v1/recordings", headers=_bearer(v1_client, "read"))
+    assert r.status_code == 500
+    _assert_envelope(r.json(), "internal_server_error")
+    assert test_recordings_dir not in r.text and "sqlite" not in r.text
+
+
+def test_v1_unhandled_error_envelope(v1_client):
+    class Broken(FakeDetectorManager):
+        def get_detector_status(self, detector_id=None):
+            raise RuntimeError("detector exploded at /secret/path")
+
+    v1_client.app.state.detector_manager = Broken()
+    with TestClient(v1_client.app, raise_server_exceptions=False) as client:
+        r = client.get("/api/v1/system/status", headers=_bearer(client, "read"))
+    assert r.status_code == 500
+    _assert_envelope(r.json(), "internal_server_error")
+    assert "/secret/path" not in r.text

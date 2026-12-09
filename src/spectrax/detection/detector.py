@@ -30,7 +30,8 @@ class RTSPObjectDetector:
         self,
         source_url: str,
         config: Optional[DetectorConfig] = None,
-        recording_manager: Optional[RecordingManager] = None
+        recording_manager: Optional[RecordingManager] = None,
+        event_bus: Optional[Any] = None
     ):
         """Initialize the RTSP object detector.
         
@@ -38,6 +39,7 @@ class RTSPObjectDetector:
             source_url: RTSP source URL with credentials
             config: DetectorConfig instance (uses defaults if None)
             recording_manager: Optional recording manager for event-based recording
+            event_bus: Optional spectrax.events.EventBus for stream/detection events
         """
         self.source_url = source_url
         self.config = config or DetectorConfig()
@@ -74,6 +76,10 @@ class RTSPObjectDetector:
         # Recording
         self.recording_manager = recording_manager
         self.detector_id = str(uuid.uuid4())  # Unique ID for this detector instance
+        
+        # Events
+        self.event_bus = event_bus
+        self._online = False
         
     def load_model(self) -> None:
         """Load YOLO model."""
@@ -118,6 +124,7 @@ class RTSPObjectDetector:
         
         # Signal threads to stop
         self.running = False
+        self._set_online(False)
         
         # Unregister from recording manager if available
         if self.recording_manager:
@@ -247,16 +254,19 @@ class RTSPObjectDetector:
         while self.running:
             if self.cap is None or not self.cap.isOpened():
                 if not self._connect_to_stream():
+                    self._set_online(False)
                     logger.info(f"Reconnecting in {self.reconnect_interval} seconds...")
                     time.sleep(self.reconnect_interval)
                     continue
             
             ret, frame = self.cap.read()
             if not ret:
+                self._set_online(False)
                 logger.warning("Failed to read frame, reconnecting...")
                 time.sleep(1)
                 self._connect_to_stream()
                 continue
+            self._set_online(True)
                 
             # Resize frame if needed (maintaining aspect ratio)
             if self.resolution:
@@ -354,6 +364,10 @@ class RTSPObjectDetector:
                 annotated_frame.copy()
             )
         
+        # Throttled detection.started / detection.updated (see EventBus.detection)
+        if detections_list and self.event_bus:
+            self.event_bus.detection(self.detector_id, detections_list)
+        
         return annotated_frame, detections_list
     
     def _build_labels(self, detections: sv.Detections, class_names: Dict) -> List[str]:
@@ -441,6 +455,22 @@ class RTSPObjectDetector:
             detections.append(detection)
         return detections
         
+    def _set_online(self, online: bool) -> None:
+        """Publish stream.online / stream.offline when frame flow starts or stops."""
+        if online == self._online or (online and not self.running):
+            return
+        self._online = online
+        if self.event_bus:
+            try:
+                self.event_bus.publish(
+                    "stream.online" if online else "stream.offline",
+                    self.detector_id,
+                    {"name": self.get_name()},
+                )
+            except Exception:
+                # Never let an event-log failure kill the capture thread.
+                logger.exception("Failed to publish stream event")
+    
     def get_frame_jpeg(self) -> bytes:
         """Get the latest processed frame as JPEG bytes."""
         if self.latest_frame is None:
@@ -477,9 +507,14 @@ class RTSPObjectDetector:
 class DetectorManager:
     """Manage multiple object detectors."""
     
-    def __init__(self, recording_manager: Optional[RecordingManager] = None):
+    def __init__(
+        self,
+        recording_manager: Optional[RecordingManager] = None,
+        event_bus: Optional[Any] = None,
+    ):
         """Initialize the detector manager."""
         self.detectors = {}
+        self.event_bus = event_bus
         self.default_detector_id = None
         self.model_cache = {}
         self.recording_manager = recording_manager
@@ -521,8 +556,11 @@ class DetectorManager:
             detector = RTSPObjectDetector(
                 source_url=source_url,
                 config=config,
-                recording_manager=self.recording_manager if enable_recording else None
+                recording_manager=self.recording_manager if enable_recording else None,
+                event_bus=self.event_bus,
             )
+            # One id for the API, recordings and events (start() registers it with the recorder)
+            detector.detector_id = detector_id
             
             # Set model directly if already loaded
             if resolved_model_path in self.model_cache:

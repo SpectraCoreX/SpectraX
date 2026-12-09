@@ -17,6 +17,7 @@ from fastapi import FastAPI
 
 from spectrax.config import SpectraXSettings, write_cfg
 from spectrax.credentials import get_credentials
+from spectrax.events import EventBus
 from spectrax.paths import default_tls_paths, state_dir
 from spectrax.secrets import SecretsStore
 from spectrax.utils import detect_host_ip
@@ -100,10 +101,12 @@ def start_detection_stack(
     *,
     store: Optional[SecretsStore] = None,
     rtsp_urls: Optional[List[str]] = None,
+    event_bus: Optional[EventBus] = None,
 ) -> tuple[Any, Any, Any]:
     """Start recording manager (optional), RecordingsAPI, DetectorManager.
 
     ``store`` supplies stream credentials when ``rtsp_urls`` is not given.
+    ``event_bus`` receives detection/recording/stream events from their threads.
     Returns (recording_manager, recordings_api, detector_manager).
     """
     # Lazy: pulls opencv/torch
@@ -127,6 +130,7 @@ def start_detection_stack(
             record_objects=list(record_objects) if record_objects else [],
             codec=settings.recording.codec,
             max_storage_gb=settings.recording.max_storage_gb,
+            event_bus=event_bus,
         )
         recording_manager.start()
         recordings_api = RecordingsAPI(
@@ -135,7 +139,9 @@ def start_detection_stack(
 
     detector_manager = None
     if settings.detection.enabled:
-        detector_manager = DetectorManager(recording_manager=recording_manager)
+        detector_manager = DetectorManager(
+            recording_manager=recording_manager, event_bus=event_bus
+        )
         detector_config = DetectorConfig.from_settings(settings)
 
         if rtsp_urls is None:
@@ -172,11 +178,21 @@ def make_production_lifespan(
         recording_manager = None
         recordings_api = None
         detector_manager = None
+        event_bus = None
 
         app.state.settings = settings
         app.state.recordings_dir = settings.recording.expanded_recordings_dir()
 
         try:
+            # Events share the recordings DB (RecordingManager's default db_path).
+            os.makedirs(app.state.recordings_dir, exist_ok=True)
+            event_bus = EventBus(
+                str(Path(app.state.recordings_dir) / "recordings.db"),
+                retention_days=settings.events.retention_days,
+            )
+            event_bus.prune()  # the recorder's hourly cleanup loop prunes after this
+            app.state.event_bus = event_bus
+
             if manage_mediamtx and settings.mediamtx.managed:
                 logger.info("Starting managed MediaMTX...")
                 mediamtx_proc = start_mediamtx_for_settings(settings, app.state.secrets)
@@ -186,7 +202,7 @@ def make_production_lifespan(
             if start_detection and (settings.detection.enabled or settings.recording.enabled):
                 logger.info("Starting detection/recording stack...")
                 recording_manager, recordings_api, detector_manager = start_detection_stack(
-                    settings, store=app.state.secrets
+                    settings, store=app.state.secrets, event_bus=event_bus
                 )
                 app.state.recordings_api = recordings_api
                 app.state.detector_manager = detector_manager
@@ -216,7 +232,10 @@ def make_production_lifespan(
                 from spectrax.mediamtx import process as mtx
 
                 mtx.stop(mediamtx_proc)
+            if event_bus is not None:
+                event_bus.close()  # after detectors/recorder: they publish while stopping
             app.state.detector_manager = None
+            app.state.event_bus = None
             app.state.recordings_api = None
             app.state.mediamtx_process = None
 

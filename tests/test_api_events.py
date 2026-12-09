@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
 import threading
 
 import pytest
@@ -45,9 +46,9 @@ async def _never_disconnected() -> bool:
 
 
 async def read_sse(
-    app, headers: dict[str, str], count: int, query: str = "", publish: tuple = ()
+    app, headers: dict[str, str], count: int, query: str = "", during=None
 ) -> tuple[int, str, list[dict]]:
-    """Open the stream, publish ``publish`` events from a thread, read ``count`` frames."""
+    """Open the stream, run ``during`` on a worker thread, read ``count`` frames."""
     disconnect = asyncio.Event()
     requested = False
     sent: asyncio.Queue = asyncio.Queue()
@@ -73,8 +74,8 @@ async def read_sse(
         content_type = dict(start.get("headers", [])).get(b"content-type", b"").decode()
         if start["status"] != 200:
             return start["status"], content_type, []
-        for args in publish:
-            await asyncio.to_thread(app.state.event_bus.publish, *args)
+        if during is not None:
+            await asyncio.to_thread(during)
         frames: list[dict] = []
         buffer = ""
         while len(frames) < count:
@@ -144,9 +145,9 @@ def test_events_503_without_bus():
 
 
 @pytest.mark.asyncio
-async def test_sse_receives_live_event(app):
+async def test_sse_receives_live_event(app, bus):
     status, content_type, frames = await read_sse(
-        app, _auth(app), 1, publish=[("stream.offline", "cam1", {"reason": "eof"})]
+        app, _auth(app), 1, during=lambda: bus.publish("stream.offline", "cam1", {"reason": "eof"})
     )
     assert status == 200 and content_type.startswith("text/event-stream")
     (frame,) = frames
@@ -168,7 +169,7 @@ async def test_sse_replays_after_last_event_id_then_goes_live(app, bus, via):
     else:
         query = f"last_event_id={first['id']}"
     _, _, frames = await read_sse(
-        app, headers, 2, query=query, publish=[("stream.offline", "cam2", {})]
+        app, headers, 2, query=query, during=lambda: bus.publish("stream.offline", "cam2", {})
     )
     assert [f["id"] for f in frames] == ["2", "3"]
     assert [f["event"] for f in frames] == ["stream.online", "stream.offline"]
@@ -178,6 +179,22 @@ async def test_sse_replays_after_last_event_id_then_goes_live(app, bus, via):
 async def test_sse_unauthenticated_gets_401(app):
     status, _, _ = await read_sse(app, {}, 0)
     assert status == 401
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_detection_lands_in_db_and_reaches_sse_client(app, bus, test_db_path):
+    """PLAN Phase 3 item 5: a detector-thread detection -> events row -> SSE frame."""
+    objects = [{"class": "person", "confidence": 0.91, "bbox": [1, 2, 30, 40]}]
+    _, _, frames = await read_sse(
+        app, _auth(app), 1, during=lambda: bus.detection("cam1", objects)
+    )
+    with sqlite3.connect(test_db_path) as conn:
+        rows = conn.execute("SELECT id, type, stream_id, data FROM events").fetchall()
+    assert rows == [(1, "detection.started", "cam1", json.dumps({"objects": objects}))]
+    (frame,) = frames
+    assert (frame["id"], frame["event"]) == ("1", "detection.started")
+    assert frame["data"]["data"] == {"objects": objects}
 
 
 # --- SSE generator: replay/live boundary ----------------------------------

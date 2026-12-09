@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from spectrax import runtime
 from spectrax.app import create_app
 from spectrax.config import SpectraXSettings
+from spectrax.credentials import create_api_key
 from spectrax.runtime import build_viewer_rtsp_urls, make_production_lifespan
 from spectrax.secrets import MemorySecretsStore
 
@@ -55,11 +56,11 @@ def test_build_viewer_rtsp_urls_plain():
     assert len(urls) == 2
 
 
-def test_lifespan_skips_mediamtx_and_detection():
+def test_lifespan_skips_mediamtx_and_detection(tmp_path):
     settings = SpectraXSettings(
         mediamtx={"managed": False},
         detection={"enabled": False},
-        recording={"enabled": False},
+        recording={"enabled": False, "recordings_dir": str(tmp_path)},
     )
     lifespan = make_production_lifespan(
         settings, manage_mediamtx=False, start_detection=False
@@ -74,7 +75,14 @@ def test_lifespan_skips_mediamtx_and_detection():
         # login page public
         r = client.get("/login")
         assert r.status_code == 200
+        # The event bus always runs, on the recordings DB.
+        assert app.state.event_bus is not None
+        key = create_api_key(app.state.secrets, "t", scope="read")
+        r = client.get("/api/v1/events", headers={"Authorization": f"Bearer {key}"})
+        assert r.json() == {"events": []}
+    assert (tmp_path / "recordings.db").is_file()
     assert app.state.detector_manager is None
+    assert app.state.event_bus is None
 
 
 def test_mediamtx_launch_stop_mocked(tmp_path):
@@ -206,8 +214,10 @@ def test_max_storage_gb_reaches_recording_manager(tmp_path, monkeypatch):
             "recordings_dir": str(tmp_path),
         },
     )
-    runtime.start_detection_stack(settings)
+    bus = object()
+    runtime.start_detection_stack(settings, event_bus=bus)
     assert captured["max_storage_gb"] == 2.5
+    assert captured["event_bus"] is bus
 
 
 # --- serve error handling / async lifespan -----------------------------------
@@ -236,7 +246,7 @@ def test_serve_exits_nonzero_when_credentials_fail(monkeypatch):
     assert started == []
 
 
-def test_lifespan_waits_for_mediamtx_without_blocking(monkeypatch):
+def test_lifespan_waits_for_mediamtx_without_blocking(monkeypatch, tmp_path):
     """The MediaMTX settle delay must be awaited, not time.sleep in the event loop."""
     import asyncio
     import time
@@ -254,7 +264,10 @@ def test_lifespan_waits_for_mediamtx_without_blocking(monkeypatch):
     monkeypatch.setattr(runtime, "start_mediamtx_for_settings", lambda *_: MagicMock())
     monkeypatch.setattr("spectrax.mediamtx.process.stop", lambda _proc: None)
 
-    settings = SpectraXSettings(detection={"enabled": False}, recording={"enabled": False})
+    settings = SpectraXSettings(
+        detection={"enabled": False},
+        recording={"enabled": False, "recordings_dir": str(tmp_path)},
+    )
     lifespan = make_production_lifespan(settings, manage_mediamtx=True, start_detection=False)
     app = create_app(settings=settings, secrets=MemorySecretsStore(), lifespan=lifespan)
 

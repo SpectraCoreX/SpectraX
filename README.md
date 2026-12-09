@@ -138,9 +138,39 @@ curl -H "Authorization: Bearer sx_…" http://127.0.0.1:8080/status
 
 Default bind is **`127.0.0.1`**. Only use `0.0.0.0` after admin password + API keys are set.
 
-## REST API (current)
+## REST API
 
 Base URL: `http://127.0.0.1:8080` (or your `detection.port`).
+
+### `/api/v1` (module contract)
+
+| Method | Path | Auth | Response model | Legacy equivalent |
+|--------|------|------|----------------|-------------------|
+| POST | `/api/v1/auth/login` | public, rate-limited | `LoginResponse` | `POST /auth/login` |
+| POST | `/api/v1/auth/logout` | read | `LogoutResponse` | `POST /auth/logout` |
+| GET | `/api/v1/streams` | read | `StreamList` | `/api/streams`, `/feeds` |
+| GET | `/api/v1/streams/{stream_id}` | read | `Stream` | `/status?feed=` |
+| GET | `/api/v1/streams/{stream_id}/live.mjpeg` | read | MJPEG | `/video/stream?feed=` |
+| GET | `/api/v1/streams/{stream_id}/snapshot.jpg` | read | JPEG | `/video/jpeg/{id}` |
+| GET | `/api/v1/recordings` | read | `RecordingList` | `/api/recordings` |
+| GET | `/api/v1/recordings/{recording_id}` | read | `Recording` | `/api/recordings/{id}` |
+| GET | `/api/v1/recordings/{recording_id}/video` | read | MP4 | `/recordings/{path}` |
+| GET | `/api/v1/recordings/{recording_id}/thumbnail` | read | JPEG | `/recordings/{path}` |
+| DELETE | `/api/v1/recordings/{recording_id}` | **admin** | `DeleteResult` | `DELETE /api/recordings/{id}` |
+| GET | `/api/v1/stats/objects` | read | `ObjectStatsResponse` | `/api/stats/objects` |
+| GET | `/api/v1/stats/time` | read | `TimeStatsResponse` | `/api/stats/times` |
+| GET | `/api/v1/stats/streams/{stream_id}` | read | `StreamRecordingStats` | — |
+| GET | `/api/v1/stats/summary` | read | `RecordingSummary` | `/api/recordings/stats` |
+| GET | `/api/v1/system/health` | read | `Health` | — |
+| GET | `/api/v1/system/status` | read | `SystemStatus` | `/status` |
+| GET | `/api/v1/system/config` | read | `RedactedConfig` (no `security`) | — |
+
+v1 errors use `{"error": {"code", "message"}}`. Frozen OpenAPI: [docs/openapi-v1.json](docs/openapi-v1.json)
+(regenerate with `python scripts/export_openapi_v1.py`).
+
+### Legacy routes (deprecated)
+
+**Legacy paths** (everything outside `/api/v1`) are deprecated and will be removed once the dashboard moves to `/api/v1` (Phase 4). They keep working unchanged until then.
 
 | Method | Path | Auth | Notes |
 |--------|------|------|-------|
@@ -163,7 +193,7 @@ Base URL: `http://127.0.0.1:8080` (or your `detection.port`).
 | GET | `/api/streams` | read | Streams + recording stats |
 | GET | `/recordings/{path}` | read | File/thumbnail (path-safe) |
 
-`/paths` was removed in Phase 0. Versioned `/api/v1` + SSE is **Phase 3** (not shipped yet).
+`/paths` was removed in Phase 0. Events/SSE under `/api/v1` land in the next Phase 3 PR.
 
 Full reference: [docs/API.md](docs/API.md).
 
@@ -203,7 +233,8 @@ See [deploy/README.md](deploy/README.md):
 
 ```bash
 pip install -e ".[web-test,dev]"
-pytest tests/test_api_characterization.py tests/test_auth.py \
+pytest tests/test_api_characterization.py tests/test_api_v1.py \
+  tests/test_openapi_contract.py tests/test_auth.py \
   tests/test_config_model.py tests/test_secrets_store.py \
   tests/test_app_factory.py tests/test_runtime.py tests/test_package_layout.py
 ```
@@ -218,7 +249,7 @@ CI runs that suite on Ubuntu × Python 3.11/3.12 (no torch).
 | [API Documentation](docs/API.md) | Integrators |
 | [Architecture](docs/ARCHITECTURE.md) | Contributors |
 | [Tracking guide](docs/tracking_usage_guide.md) | Tracking feature |
-| [Modernization plan](docs/PLAN.md) | Roadmap (Phase 0–2 done; 3–4 next) |
+| [Modernization plan](docs/PLAN.md) | Roadmap (Phase 0–2 done; Phase 3 in progress) |
 | [Deploy](deploy/README.md) | systemd / headless |
 
 ## License

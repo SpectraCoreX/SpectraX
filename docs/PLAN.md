@@ -292,10 +292,10 @@ URLs, Phase 0 tests as the regression net.
 *Ships: the headless-Linux-deployable core; macOS dev flow intact.*
 
 ### Phase 3 — Module contract — 1 week
-1. `/api/v1` prefix; pydantic response models on every endpoint.
+1. ~~`/api/v1` prefix; pydantic response models on every endpoint.~~ — **done** (`routes/v1.py`, `api/models.py`; legacy paths kept until Phase 4).
 2. `events` table + `EventBus` + SSE endpoint with `Last-Event-ID` replay; retention cleanup.
 3. MediaMTX auth callback (`authMethod: http`); HLS creds-in-URL removed.
-4. Publish the OpenAPI spec as the documented, frozen v1 contract.
+4. ~~Publish the OpenAPI spec as the documented, frozen v1 contract.~~ — **done** (`docs/openapi-v1.json`, drift test in `tests/test_openapi_contract.py`).
 5. Integration test: detection → event row → SSE delivery.
 
 *Ships: the first version modules can build against — freeze here.*

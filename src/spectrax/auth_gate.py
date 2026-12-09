@@ -11,6 +11,7 @@ Authorization: Bearer sx_<token>.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import logging
 import secrets
 import time
@@ -43,6 +44,9 @@ PUBLIC_PATHS = frozenset({
     "/openapi.json",
     "/redoc",
 })
+
+# MediaMTX auth callback: loopback peers only, no session/bearer (routes/mediamtx_auth.py)
+MEDIAMTX_AUTH_PATH = "/internal/mediamtx-auth"
 
 # Per-app login rate-limit state (``app.state.login_attempts``):
 # client key -> attempt timestamps. ponytail: in-process only, resets on restart.
@@ -204,6 +208,17 @@ def is_public_path(path: str) -> bool:
     return False
 
 
+def is_loopback_peer(request: Request) -> bool:
+    """True if the TCP peer is loopback. Never consults X-Forwarded-For."""
+    host = request.client.host if request.client else ""
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    mapped = getattr(ip, "ipv4_mapped", None)  # ::ffff:127.0.0.1 on dual-stack sockets
+    return (mapped or ip).is_loopback
+
+
 def wants_html(request: Request) -> bool:
     """Heuristic: browser navigation wants HTML redirect to login."""
     accept = (request.headers.get("accept") or "").lower()
@@ -233,6 +248,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next: Callable):
         path = request.url.path
+        if path == MEDIAMTX_AUTH_PATH:
+            if not is_loopback_peer(request):
+                return JSONResponse(status_code=403, content={"detail": "Forbidden"})
+            return await call_next(request)
         if is_public_path(path):
             return await call_next(request)
 

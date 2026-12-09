@@ -29,6 +29,7 @@ from spectrax.secrets import SecretsStore, select_secrets_store
 from spectrax.routes import (
     auth_router,
     files_router,
+    mediamtx_auth_router,
     pages_router,
     recordings_router,
     statistics_router,
@@ -157,6 +158,7 @@ def create_app(
     app.include_router(recordings_router)
     app.include_router(statistics_router)
     app.include_router(auth_router)
+    app.include_router(mediamtx_auth_router)
     app.include_router(v1_public_router)
     app.include_router(v1_router)
 

@@ -235,3 +235,32 @@ def test_serve_exits_nonzero_when_credentials_fail(monkeypatch):
     assert "0o644" in result.output
     assert started == []
 
+
+def test_lifespan_waits_for_mediamtx_without_blocking(monkeypatch):
+    """The MediaMTX settle delay must be awaited, not time.sleep in the event loop."""
+    import asyncio
+    import time
+
+    def blocking_sleep(_seconds):
+        raise AssertionError("time.sleep called inside async lifespan")
+
+    awaited = []
+
+    async def fake_async_sleep(seconds):
+        awaited.append(seconds)
+
+    monkeypatch.setattr(time, "sleep", blocking_sleep)
+    monkeypatch.setattr(asyncio, "sleep", fake_async_sleep)
+    monkeypatch.setattr(runtime, "start_mediamtx_for_settings", lambda *_: MagicMock())
+    monkeypatch.setattr("spectrax.mediamtx.process.stop", lambda _proc: None)
+
+    settings = SpectraXSettings(detection={"enabled": False}, recording={"enabled": False})
+    lifespan = make_production_lifespan(settings, manage_mediamtx=True, start_detection=False)
+    app = create_app(settings=settings, secrets=MemorySecretsStore(), lifespan=lifespan)
+
+    async def run():
+        async with lifespan(app):
+            pass
+
+    asyncio.run(run())
+    assert awaited == [1.0]

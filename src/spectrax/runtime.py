@@ -5,10 +5,10 @@ Heavy CV imports are lazy so ``create_app`` stays importable without torch.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import subprocess
-import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable, List, Optional
@@ -181,7 +181,7 @@ def make_production_lifespan(
                 logger.info("Starting managed MediaMTX...")
                 mediamtx_proc = start_mediamtx_for_settings(settings, app.state.secrets)
                 app.state.mediamtx_process = mediamtx_proc
-                time.sleep(1.0)  # stabilize before detectors connect
+                await asyncio.sleep(1.0)  # stabilize before detectors connect
 
             if start_detection and (settings.detection.enabled or settings.recording.enabled):
                 logger.info("Starting detection/recording stack...")

@@ -208,3 +208,30 @@ def test_max_storage_gb_reaches_recording_manager(tmp_path, monkeypatch):
     )
     runtime.start_detection_stack(settings)
     assert captured["max_storage_gb"] == 2.5
+
+
+# --- serve error handling / async lifespan -----------------------------------
+
+
+def test_serve_exits_nonzero_when_credentials_fail(monkeypatch):
+    """serve must report a credentials failure and exit 1, not start the server."""
+    from typer.testing import CliRunner
+
+    import uvicorn
+
+    from spectrax import cli, credentials
+
+    def boom(_store):
+        raise PermissionError("secrets file mode is 0o644")
+
+    started = []
+    monkeypatch.setattr(cli, "select_secrets_store", MemorySecretsStore)
+    monkeypatch.setattr(credentials, "get_credentials", boom)
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: started.append(True))
+
+    result = CliRunner().invoke(cli.app, ["serve", "--no-mediamtx", "--no-detection"])
+
+    assert result.exit_code == 1
+    assert "0o644" in result.output
+    assert started == []
+

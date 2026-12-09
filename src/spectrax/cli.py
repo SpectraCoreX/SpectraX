@@ -112,9 +112,10 @@ def serve(
     typer.echo(f"  Detection: {settings.detection.enabled and not no_detection}")
     try:
         creds = get_credentials(store)
-        print_urls(display_host, list(settings.cameras), creds, rtsps=settings.security.use_tls)
-    except Exception:
-        pass
+    except Exception as e:
+        typer.secho(f"Cannot load stream credentials: {e}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1) from e
+    print_urls(display_host, list(settings.cameras), creds, rtsps=settings.security.use_tls)
     typer.secho("Press Ctrl+C to stop.\n", fg=typer.colors.BRIGHT_BLACK)
 
     uvicorn.run(

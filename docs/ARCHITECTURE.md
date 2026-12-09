@@ -47,9 +47,8 @@ SpectraX/
 │   ├── routes/                 # FastAPI routers (unchanged URL prefixes)
 │   ├── detection/              # detector + DetectorConfig + backends/ seam
 │   ├── recording/              # RecordingsAPI (db) + RecordingManager
-│   ├── mediamtx/               # process launch/stop + config re-exports
+│   ├── mediamtx/               # process launch/stop
 │   ├── visualizer.py           # legacy start_visualizer bridge
-│   ├── surveillance.py         # re-export cli.app
 │   └── templates/              # login, viewer, recordings
 ├── tests/                      # pytest (web-test CI suite + full-stack locals)
 ├── deploy/systemd/             # spectrax.service, mediamtx.service

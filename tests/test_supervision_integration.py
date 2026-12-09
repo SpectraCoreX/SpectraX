@@ -13,7 +13,7 @@ def test_imports():
         print("✅ Supervision imported successfully")
         print(f"   Version: {sv.__version__ if hasattr(sv, '__version__') else 'unknown'}")
         
-        from spectrax.detector import RTSPObjectDetector, DetectorManager
+        from spectrax.detection.detector import RTSPObjectDetector, DetectorManager
         print("✅ Detector modules imported successfully")
         
         # Test that Supervision components are available
@@ -56,7 +56,7 @@ def test_detector_class():
     """Test that RTSPObjectDetector class can be instantiated."""
     print("\nTesting RTSPObjectDetector class...")
     try:
-        from spectrax.detector import RTSPObjectDetector
+        from spectrax.detection.detector import RTSPObjectDetector
         
         # Create a detector instance (without starting it)
         detector = RTSPObjectDetector(

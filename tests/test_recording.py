@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 
-from spectrax.recorder import RecordingManager
+from spectrax.recording.recorder import RecordingManager
 import numpy as np
 import cv2
 

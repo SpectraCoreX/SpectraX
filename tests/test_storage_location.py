@@ -13,7 +13,7 @@ logger = logging.getLogger('storage-test')
 
 
 # Import relevant modules
-from spectrax.recorder import RecordingManager
+from spectrax.recording.recorder import RecordingManager
 from spectrax.recording.db import RecordingsAPI
 from spectrax.config import SurveillanceConfig
 

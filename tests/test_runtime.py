@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import shutil
+import stat
+import sys
+import types
 from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
 
+from spectrax import runtime
 from spectrax.app import create_app
 from spectrax.config import SpectraXSettings
 from spectrax.runtime import build_viewer_rtsp_urls, make_production_lifespan
@@ -113,3 +118,87 @@ def test_cli_doctor_runs():
     result = runner.invoke(app, ["doctor"])
     # may exit 1 if mediamtx missing — still should print Python OK
     assert "Python" in result.output
+
+
+# --- TLS resolution ---------------------------------------------------------
+
+
+def _tls_settings(**security):
+    return SpectraXSettings(security={"use_tls": True, **security})
+
+
+def test_resolve_tls_disabled_returns_none():
+    settings = SpectraXSettings(security={"use_tls": False})
+    assert runtime._resolve_tls_paths(settings) == (None, None)
+
+
+def test_resolve_tls_configured_paths_missing_fails_fast(tmp_path):
+    settings = _tls_settings(
+        tls_key=str(tmp_path / "missing.key"), tls_cert=str(tmp_path / "missing.crt")
+    )
+    with pytest.raises(RuntimeError, match="missing.key"):
+        runtime._resolve_tls_paths(settings)
+
+
+def test_resolve_tls_configured_paths_present(tmp_path):
+    key, cert = tmp_path / "k.key", tmp_path / "c.crt"
+    key.write_text("k")
+    cert.write_text("c")
+    settings = _tls_settings(tls_key=str(key), tls_cert=str(cert))
+    assert runtime._resolve_tls_paths(settings) == (str(key), str(cert))
+
+
+@pytest.mark.skipif(shutil.which("openssl") is None, reason="openssl not installed")
+def test_resolve_tls_generates_default_cert(tmp_path, monkeypatch):
+    key, cert = tmp_path / "server.key", tmp_path / "server.crt"
+    monkeypatch.setattr(runtime, "default_tls_paths", lambda: (key, cert))
+    assert runtime._resolve_tls_paths(_tls_settings()) == (str(key), str(cert))
+    assert "BEGIN CERTIFICATE" in cert.read_text()
+    assert stat.S_IMODE(key.stat().st_mode) == 0o600
+
+
+def test_resolve_tls_generation_failure_raises(tmp_path, monkeypatch):
+    key, cert = tmp_path / "server.key", tmp_path / "server.crt"
+    monkeypatch.setattr(runtime, "default_tls_paths", lambda: (key, cert))
+    monkeypatch.setenv("PATH", str(tmp_path))  # no openssl on PATH
+    with pytest.raises(RuntimeError, match="self-signed"):
+        runtime._resolve_tls_paths(_tls_settings())
+
+
+# --- Recording storage limit -----------------------------------------------
+
+
+def test_max_storage_gb_reaches_recording_manager(tmp_path, monkeypatch):
+    captured = {}
+
+    class FakeRecordingManager:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+        def start(self):
+            pass
+
+        def get_database_connection(self):
+            return None
+
+    fakes = {
+        "spectrax.detection.config": types.SimpleNamespace(DetectorConfig=None),
+        "spectrax.detection.detector": types.SimpleNamespace(DetectorManager=None),
+        "spectrax.recording.db": types.SimpleNamespace(RecordingsAPI=MagicMock()),
+        "spectrax.recording.recorder": types.SimpleNamespace(
+            RecordingManager=FakeRecordingManager
+        ),
+    }
+    for name, mod in fakes.items():
+        monkeypatch.setitem(sys.modules, name, mod)
+
+    settings = SpectraXSettings(
+        detection={"enabled": False},
+        recording={
+            "enabled": True,
+            "max_storage_gb": 2.5,
+            "recordings_dir": str(tmp_path),
+        },
+    )
+    runtime.start_detection_stack(settings)
+    assert captured["max_storage_gb"] == 2.5

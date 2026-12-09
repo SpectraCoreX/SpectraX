@@ -164,36 +164,3 @@ def revoke_api_key(store: SecretsStore, key_id: str) -> bool:
         _save_api_keys(store, entries)
     return found
 
-
-def load_config_credentials(config_path) -> Dict[str, str]:
-    """Load credentials from an existing mediamtx.yml file."""
-    import typer
-    import yaml
-
-    try:
-        with open(config_path, encoding="utf-8") as f:
-            config = yaml.safe_load(f)
-
-        creds: Dict[str, str] = {}
-        if "authInternalUsers" in config:
-            for user_info in config["authInternalUsers"]:
-                if user_info.get("permissions"):
-                    for perm in user_info["permissions"]:
-                        if perm.get("action") == "publish":
-                            creds["publish_user"] = user_info["user"]
-                            creds["publish_pass"] = user_info["pass"]
-                        elif perm.get("action") == "read":
-                            creds["read_user"] = user_info["user"]
-                            creds["read_pass"] = user_info["pass"]
-
-        required_keys = ["publish_user", "publish_pass", "read_user", "read_pass"]
-        if not all(k in creds for k in required_keys):
-            typer.secho("Missing required credentials in config", fg=typer.colors.RED)
-            raise typer.Exit(1)
-
-        return creds
-    except typer.Exit:
-        raise
-    except Exception as e:
-        typer.secho(f"Failed to load credentials: {e}", fg=typer.colors.RED)
-        raise typer.Exit(1) from e

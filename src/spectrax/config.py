@@ -16,45 +16,60 @@ from .paths import default_config_path
 
 
 # ---------------------------------------------------------------------------
-# MediaMTX config generation (unchanged behavior)
+# MediaMTX config generation
 # ---------------------------------------------------------------------------
+
+
+def _host_port(host: str, port: int) -> str:
+    """``host:port`` with IPv6 literals bracketed, as MediaMTX listeners expect."""
+    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+
+
+def _auth_callback_host(bind_ip: str) -> str:
+    """Loopback address where MediaMTX reaches the core's auth callback."""
+    if bind_ip in ("0.0.0.0", "127.0.0.1"):
+        return "127.0.0.1"
+    if bind_ip in ("::", "::1"):
+        return "::1"
+    raise ValueError(
+        f"network.bind={bind_ip!r} is not supported with MediaMTX: the core must listen "
+        "on loopback for the /internal/mediamtx-auth callback. "
+        "Use 127.0.0.1 (local only) or 0.0.0.0 (all interfaces)."
+    )
 
 
 def create_config(
     bind_ip: str,
     paths: List[str],
-    creds: Dict[str, str],
+    core_port: int,
     tls_key: Optional[str] = None,
     tls_cert: Optional[str] = None,
 ) -> Dict:
-    """Create a MediaMTX configuration dictionary with optional TLS."""
-    paths_config = {path: {"source": creds["publish_user"]} for path in paths}
-    publisher_permissions = [{"action": "publish", "path": path} for path in paths]
-    viewer_permissions = []
-    for path in paths:
-        viewer_permissions.append({"action": "read", "path": path})
-        viewer_permissions.append({"action": "playback", "path": path})
+    """Create a MediaMTX config dict that delegates stream auth to the core.
 
+    Holds no stream credentials: MediaMTX POSTs each publish/read attempt to
+    ``/internal/mediamtx-auth`` on ``core_port``. Listeners bind to ``bind_ip``;
+    unused protocols and the api/metrics/pprof/playback servers stay off.
+    """
+    callback = _host_port(_auth_callback_host(bind_ip), core_port)
     config: Dict[str, Any] = {
-        "paths": paths_config,
-        "rtspAddress": f"{bind_ip}:8554",
+        "paths": {path: {"source": "publisher"} for path in paths},
+        "authMethod": "http",
+        "authHTTPAddress": f"http://{callback}/internal/mediamtx-auth",
+        "authHTTPExclude": [],  # api/metrics/pprof go to the callback too, which denies them
         "rtsp": True,
-        "hls": True,
         "rtspTransports": ["tcp"],
-        "authInternalUsers": [
-            {
-                "user": creds["publish_user"],
-                "pass": creds["publish_pass"],
-                "ips": [],
-                "permissions": publisher_permissions,
-            },
-            {
-                "user": creds["read_user"],
-                "pass": creds["read_pass"],
-                "ips": [],
-                "permissions": viewer_permissions,
-            },
-        ],
+        "rtspAddress": _host_port(bind_ip, 8554),
+        "rtspsAddress": _host_port(bind_ip, 8322),
+        "hls": True,
+        "hlsAddress": _host_port(bind_ip, 8888),
+        "rtmp": False,
+        "webrtc": False,
+        "srt": False,
+        "api": False,
+        "metrics": False,
+        "pprof": False,
+        "playback": False,
     }
 
     if tls_key and tls_cert:
@@ -69,12 +84,12 @@ def write_cfg(
     cfg_path: Path,
     bind_ip: str,
     paths: List[str],
-    creds: Dict[str, str],
+    core_port: int,
     tls_key: Optional[str] = None,
     tls_cert: Optional[str] = None,
 ) -> None:
     """Generate mediamtx.yml at cfg_path."""
-    config = create_config(bind_ip, paths, creds, tls_key, tls_cert)
+    config = create_config(bind_ip, paths, core_port, tls_key, tls_cert)
     cfg_path.write_text(yaml.safe_dump(config), encoding="utf-8")
     os.chmod(cfg_path, 0o600)
 

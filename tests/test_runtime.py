@@ -277,3 +277,27 @@ def test_lifespan_waits_for_mediamtx_without_blocking(monkeypatch, tmp_path):
 
     asyncio.run(run())
     assert awaited == [1.0]
+
+
+def test_start_mediamtx_writes_callback_config_without_passwords(tmp_path, monkeypatch):
+    import yaml
+
+    from spectrax.credentials import get_credentials
+
+    monkeypatch.setenv("SPECTRAX_STATE_DIR", str(tmp_path))
+    launched = []
+    monkeypatch.setattr("spectrax.mediamtx.process.launch", launched.append)
+    store = MemorySecretsStore()
+    settings = SpectraXSettings(
+        cameras=["video/cam1"], detection={"port": 8123}, security={"use_tls": False}
+    )
+
+    runtime.start_mediamtx_for_settings(settings)
+
+    text = launched[0].read_text(encoding="utf-8")
+    creds = get_credentials(store)
+    assert creds["publish_pass"] not in text and creds["read_pass"] not in text
+    cfg = yaml.safe_load(text)
+    assert cfg["authHTTPAddress"] == "http://127.0.0.1:8123/internal/mediamtx-auth"
+    assert cfg["rtspAddress"] == "127.0.0.1:8554"
+    assert cfg["paths"] == {"video/cam1": {"source": "publisher"}}

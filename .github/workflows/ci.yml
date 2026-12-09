@@ -49,6 +49,7 @@ jobs:
             src/spectrax/routes/__init__.py \
             src/spectrax/routes/mediamtx_auth.py \
             tests/test_mediamtx_auth.py \
+            tests/test_mediamtx_integration.py \
             src/spectrax/api/errors.py \
             src/spectrax/api/models.py \
             scripts/export_openapi_v1.py \

@@ -164,3 +164,41 @@ def test_resolve_tls_generation_failure_raises(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="self-signed"):
         runtime._resolve_tls_paths(_tls_settings())
 
+
+# --- Recording storage limit -----------------------------------------------
+
+
+def test_max_storage_gb_reaches_recording_manager(tmp_path, monkeypatch):
+    captured = {}
+
+    class FakeRecordingManager:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+        def start(self):
+            pass
+
+        def get_database_connection(self):
+            return None
+
+    fakes = {
+        "spectrax.detection.config": types.SimpleNamespace(DetectorConfig=None),
+        "spectrax.detection.detector": types.SimpleNamespace(DetectorManager=None),
+        "spectrax.recording.db": types.SimpleNamespace(RecordingsAPI=MagicMock()),
+        "spectrax.recording.recorder": types.SimpleNamespace(
+            RecordingManager=FakeRecordingManager
+        ),
+    }
+    for name, mod in fakes.items():
+        monkeypatch.setitem(sys.modules, name, mod)
+
+    settings = SpectraXSettings(
+        detection={"enabled": False},
+        recording={
+            "enabled": True,
+            "max_storage_gb": 2.5,
+            "recordings_dir": str(tmp_path),
+        },
+    )
+    runtime.start_detection_stack(settings)
+    assert captured["max_storage_gb"] == 2.5

@@ -123,6 +123,7 @@ def start_detection_stack(
             post_detection_buffer=settings.recording.post_buffer_seconds,
             record_objects=list(record_objects) if record_objects else [],
             codec=settings.recording.codec,
+            max_storage_gb=settings.recording.max_storage_gb,
         )
         recording_manager.start()
         recordings_api = RecordingsAPI(

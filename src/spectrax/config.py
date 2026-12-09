@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import os
-import warnings
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 import typer
 import yaml
@@ -262,112 +261,3 @@ def load_settings_or_default(path: Path | None = None) -> SpectraXSettings:
     if default.is_file():
         return load_settings(default)
     return load_settings(None)
-
-
-# ---------------------------------------------------------------------------
-# Legacy adapter (deprecated — delete after CLI fully on SpectraXSettings)
-# ---------------------------------------------------------------------------
-
-
-class SurveillanceConfig:
-    """Deprecated adapter over SpectraXSettings for pre-Phase-2 callers."""
-
-    def __init__(self, config_file: Optional[Path] = None):
-        warnings.warn(
-            "SurveillanceConfig is deprecated; use load_settings() / SpectraXSettings",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        self.config_file = config_file
-        try:
-            if config_file is not None and Path(config_file).is_file():
-                self.settings = load_settings(Path(config_file))
-            elif config_file is None:
-                self.settings = load_settings(None)
-            else:
-                # Missing explicit path: fall back to defaults (old behavior)
-                self.settings = load_settings(None)
-        except Exception as e:
-            typer.secho(f"Error loading configuration: {e}", fg=typer.colors.RED)
-            raise typer.Exit(1) from e
-        self.config_data = self.settings.model_dump()
-
-    def load_from_file(self, config_file: Path) -> None:
-        self.settings = load_settings(Path(config_file))
-        self.config_data = self.settings.model_dump()
-        self.config_file = config_file
-
-    def load_defaults(self) -> None:
-        self.settings = load_settings(None)
-        self.config_data = self.settings.model_dump()
-
-    def get_cameras(self) -> List[str]:
-        return list(self.settings.cameras)
-
-    def get_network_config(self) -> Dict[str, Any]:
-        return self.settings.network.model_dump()
-
-    def get_detection_config(self) -> Dict[str, Any]:
-        return self.settings.detection.model_dump()
-
-    def get_security_config(self) -> Dict[str, Any]:
-        return self.settings.security.model_dump()
-
-    def get_recording_config(self) -> Dict[str, Any]:
-        return self.settings.recording.model_dump()
-
-    def get_bind_address(self) -> str:
-        return self.settings.network.bind
-
-    def get_api_port(self) -> Optional[int]:
-        return None
-
-    def is_detection_enabled(self) -> bool:
-        return self.settings.detection.enabled
-
-    def get_detection_port(self) -> int:
-        return self.settings.detection.port
-
-    def get_detection_model(self) -> str:
-        return self.settings.detection.model
-
-    def get_detection_confidence(self) -> float:
-        return self.settings.detection.confidence
-
-    def get_detection_resolution(self) -> tuple:
-        r = self.settings.detection.resolution
-        return (r.width, r.height)
-
-    def get_tls_config(self) -> Tuple[Optional[Path], Optional[Path]]:
-        sec = self.settings.security
-        if not sec.use_tls:
-            return None, None
-        if sec.tls_key and sec.tls_cert:
-            return Path(sec.tls_key), Path(sec.tls_cert)
-        return None, None
-
-    def is_recording_enabled(self) -> bool:
-        return self.settings.recording.enabled
-
-    def get_recording_min_confidence(self) -> float:
-        return self.settings.recording.min_confidence
-
-    def get_recording_pre_buffer(self) -> int:
-        return self.settings.recording.pre_buffer_seconds
-
-    def get_recording_post_buffer(self) -> int:
-        return self.settings.recording.post_buffer_seconds
-
-    def get_recording_max_storage(self) -> float:
-        return self.settings.recording.max_storage_gb
-
-    def get_recordings_directory(self) -> str:
-        return self.settings.recording.expanded_recordings_dir()
-
-    def get_record_objects(self) -> list:
-        """Empty list means record all (legacy). Settings None → []."""
-        objs = self.settings.recording.record_objects
-        return list(objs) if objs is not None else []
-
-    def get_recording_codec(self) -> str:
-        return self.settings.recording.codec

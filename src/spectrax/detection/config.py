@@ -49,10 +49,10 @@ class AnnotatorConfig:
     
     @classmethod
     def from_appearance_config(cls, appearance_config: Dict[str, Any]) -> 'AnnotatorConfig':
-        """Create AnnotatorConfig from appearance section of surveillance.yml.
+        """Create AnnotatorConfig from appearance section of spectrax.yml.
         
         Args:
-            appearance_config: Dictionary from surveillance.yml appearance section
+            appearance_config: Dictionary from spectrax.yml appearance section
             
         Returns:
             AnnotatorConfig instance
@@ -142,43 +142,6 @@ class DetectorConfig:
             tracking=tracking,
         )
 
-    @classmethod
-    def from_surveillance_config(cls, surveillance_config) -> "DetectorConfig":
-        """Create DetectorConfig from SurveillanceConfig (legacy adapter)."""
-        if hasattr(surveillance_config, "settings"):
-            return cls.from_settings(surveillance_config.settings)
-        detection_config = surveillance_config.get_detection_config()
-        stream_config = detection_config.get("stream", {})
-        filter_config = detection_config.get("filters", {})
-        filter_classes = filter_config.get("classes") or []
-        appearance_config = surveillance_config.config_data.get("appearance", {})
-        annotator_config = AnnotatorConfig.from_appearance_config(appearance_config)
-        tracking_config_dict = detection_config.get("tracking", {})
-        tracking_config = TrackingConfig(
-            enabled=tracking_config_dict.get("enabled", True),
-            track_thresh=tracking_config_dict.get("track_thresh", 0.25),
-            track_buffer=tracking_config_dict.get("track_buffer", 30),
-            match_thresh=tracking_config_dict.get("match_thresh", 0.8),
-            frame_rate=tracking_config_dict.get("frame_rate", 30),
-        )
-        res = detection_config.get("resolution", {})
-        if isinstance(res, dict):
-            resolution = (res.get("width", 960), res.get("height", 540))
-        else:
-            resolution = (960, 540)
-        return cls(
-            model_path=detection_config.get("model", "yolov8n.pt"),
-            confidence=detection_config.get("confidence", 0.4),
-            resolution=resolution,
-            buffer_size=stream_config.get("buffer_size", 10),
-            reconnect_interval=stream_config.get("reconnect_interval", 5),
-            filter_classes=filter_classes if filter_classes else [],
-            min_detection_area=filter_config.get("min_area"),
-            max_detection_area=filter_config.get("max_area"),
-            annotator=annotator_config,
-            tracking=tracking_config,
-        )
-    
     def create_box_annotator(self) -> sv.BoxAnnotator:
         """Create configured BoxAnnotator instance."""
         return sv.BoxAnnotator(

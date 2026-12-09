@@ -39,12 +39,10 @@ def test_project_root_finds_pyproject():
 
 
 @pytest.mark.unit
-def test_default_config_path_prefers_spectrax_yml():
+def test_default_config_path_is_spectrax_yml():
     path = default_config_path()
-    assert path.name in {"spectrax.yml", "surveillance.yml"}
-    # In a normal checkout the renamed file exists
-    if path.name == "spectrax.yml":
-        assert path.is_file()
+    assert path.name == "spectrax.yml"
+    assert path.is_file()
 
 
 @pytest.mark.unit

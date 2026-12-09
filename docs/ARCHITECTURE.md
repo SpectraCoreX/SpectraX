@@ -118,8 +118,6 @@ Tests use `create_app(...)` / `tests.conftest.create_test_app` without MediaMTX 
 - **Secrets never in YAML** — `SecretsStore` only.
 - Class filters: `null` or `[]` → “all” (`list[str] | None`).
 
-Legacy `SurveillanceConfig` is a deprecated adapter for a few call sites.
-
 ## Auth model (Phase 0)
 
 | Mechanism | Use |

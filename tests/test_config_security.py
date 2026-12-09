@@ -5,7 +5,7 @@ from contextlib import redirect_stdout
 
 import pytest
 
-from spectrax.config import create_config, SurveillanceConfig
+from spectrax.config import SpectraXSettings, create_config
 from spectrax.utils import print_urls
 
 
@@ -29,8 +29,7 @@ def test_rtsp_encryption_strict_when_tls_present():
 
 
 def test_default_bind_is_loopback():
-    sc = SurveillanceConfig()
-    assert sc.get_bind_address() == "127.0.0.1"
+    assert SpectraXSettings().network.bind == "127.0.0.1"
 
 
 def test_print_urls_redacts_passwords():

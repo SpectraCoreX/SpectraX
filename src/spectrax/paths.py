@@ -38,19 +38,8 @@ def project_root() -> Path:
 
 
 def default_config_path() -> Path:
-    """Path to the example/default YAML config.
-
-    Prefers ``config/spectrax.yml``; falls back to ``config/surveillance.yml``
-    for one release of compatibility after the rename.
-    """
-    root = project_root()
-    preferred = root / "config" / "spectrax.yml"
-    if preferred.is_file():
-        return preferred
-    legacy = root / "config" / "surveillance.yml"
-    if legacy.is_file():
-        return legacy
-    return preferred
+    """Path to the example/default YAML config (``config/spectrax.yml``)."""
+    return project_root() / "config" / "spectrax.yml"
 
 
 def default_tls_paths() -> Tuple[Path, Path]:

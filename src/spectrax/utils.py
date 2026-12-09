@@ -6,7 +6,6 @@ import typer
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from .constants import MEDIAMTX_BIN
 from .paths import models_dir
 from .secrets import SecretsStore
 
@@ -33,17 +32,6 @@ def resolve_model_path(model_name: str) -> str:
     return model_name
 
 
-def launch_mediamtx(cfg_path: Path):
-    """Launch the MediaMTX server with the given configuration."""
-    from spectrax.mediamtx.process import MediaMTXError, launch
-
-    try:
-        return launch(Path(cfg_path))
-    except MediaMTXError as e:
-        typer.secho(f"❌ {e}", fg=typer.colors.RED)
-        raise typer.Exit(1) from e
-
-
 def detect_host_ip(prefer_iface: Optional[str] = None) -> str:
     """Return best-guess LAN IP, fallback to localhost."""
     try:
@@ -52,17 +40,6 @@ def detect_host_ip(prefer_iface: Optional[str] = None) -> str:
             return s.getsockname()[0]
     except Exception:
         return "127.0.0.1"
-
-
-def check_mediamtx_installed(binary_name: str = MEDIAMTX_BIN) -> None:
-    """Check if mediamtx binary is available and exit if not."""
-    from spectrax.mediamtx.process import MediaMTXError, check_installed
-
-    try:
-        check_installed(binary_name)
-    except MediaMTXError as e:
-        typer.secho(str(e), fg=typer.colors.RED, bold=True)
-        raise typer.Exit(1) from e
 
 
 def print_urls(

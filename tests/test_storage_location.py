@@ -15,7 +15,7 @@ logger = logging.getLogger('storage-test')
 # Import relevant modules
 from spectrax.recording.recorder import RecordingManager
 from spectrax.recording.db import RecordingsAPI
-from spectrax.config import SurveillanceConfig
+from spectrax.config import SpectraXSettings
 
 def test_path_expansion():
     """Test that paths with ~ are properly expanded."""
@@ -52,21 +52,17 @@ def test_path_expansion():
     assert api.db_path == expanded_db_path, "Path expansion failed in RecordingsAPI"
     logger.info("RecordingsAPI path expansion test passed")
     
-    # Test 3: SurveillanceConfig path expansion
-    logger.info("\n=== Testing SurveillanceConfig path expansion ===")
-    
-    # Create a test config
-    config = SurveillanceConfig()
-    
-    # Get recordings directory
-    recordings_dir = config.get_recordings_directory()
+    # Test 3: SpectraXSettings path expansion
+    logger.info("\n=== Testing SpectraXSettings path expansion ===")
+
+    recordings_dir = SpectraXSettings().recording.expanded_recordings_dir()
     logger.info(f"Config recordings dir: {recordings_dir}")
     
     # Verify expansion
     default_path = "~/video-feed-recordings"
     expanded_default = os.path.expanduser(default_path)
-    assert recordings_dir == expanded_default, "Path expansion failed in SurveillanceConfig"
-    logger.info("SurveillanceConfig path expansion test passed")
+    assert recordings_dir == expanded_default, "Path expansion failed in SpectraXSettings"
+    logger.info("SpectraXSettings path expansion test passed")
     
     logger.info("\nAll path expansion tests passed!")
 

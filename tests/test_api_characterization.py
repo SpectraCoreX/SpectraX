@@ -128,3 +128,19 @@ def test_verify_endpoint_gone(client_with_files):
         json={"username": "viewer", "password": "x"},
     )
     assert r.status_code == 404
+
+
+def test_viewer_feed_cards_use_existing_frame_endpoint():
+    """Feed card images must hit a real route (/video/jpeg/{id}), not a 404."""
+    from spectrax.routes.pages import templates
+
+    html = templates.get_template("viewer.html").render(
+        request=None,
+        feeds={"cam1": {"name": "Cam 1", "source": "rtsps://host/cam1"}},
+        active_feed_id="cam1",
+        active_feed_name="Cam 1",
+        active_feed_source="rtsps://host/cam1",
+        model="",
+    )
+    assert 'src="/video/jpeg/cam1"' in html
+    assert "/video/thumbnail/" not in html

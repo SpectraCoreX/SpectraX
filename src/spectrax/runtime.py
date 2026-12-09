@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import os
+import subprocess
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -43,11 +44,36 @@ def _resolve_tls_paths(settings: SpectraXSettings) -> tuple[Optional[str], Optio
     if not sec.use_tls:
         return None, None
     if sec.tls_key and sec.tls_cert:
+        missing = [p for p in (sec.tls_key, sec.tls_cert) if not Path(p).is_file()]
+        if missing:
+            raise RuntimeError(
+                f"security.use_tls is on but TLS file(s) not found: {', '.join(missing)}. "
+                "Fix security.tls_key/tls_cert or unset them to auto-generate a cert."
+            )
         return sec.tls_key, sec.tls_cert
     key, cert = default_tls_paths()
-    if key.is_file() and cert.is_file():
-        return str(key), str(cert)
-    return None, None
+    if not (key.is_file() and cert.is_file()):
+        _generate_self_signed_cert(key, cert)
+    return str(key), str(cert)
+
+
+def _generate_self_signed_cert(key: Path, cert: Path) -> None:
+    """Create a self-signed RSA cert for MediaMTX RTSPS; key is chmod 0600."""
+    logger.info("Generating self-signed TLS cert at %s", cert)
+    cmd = [
+        "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-sha256",
+        "-days", "3650", "-subj", "/CN=spectrax.local",
+        "-keyout", str(key), "-out", str(cert),
+    ]
+    try:
+        subprocess.run(cmd, check=True, capture_output=True, text=True)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        detail = getattr(exc, "stderr", None) or exc
+        raise RuntimeError(
+            f"Could not generate self-signed TLS cert with openssl ({detail}). "
+            "Install openssl, set security.tls_key/tls_cert, or set security.use_tls: false."
+        ) from exc
+    os.chmod(key, 0o600)
 
 
 def start_mediamtx_for_settings(settings: SpectraXSettings) -> Any:

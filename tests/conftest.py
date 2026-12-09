@@ -40,6 +40,7 @@ def create_test_app(
     recordings_api=None,
     with_auth: bool = True,
     admin_password: Optional[str] = "test-password-123",
+    event_bus=None,
 ):
     """Build a FastAPI app via create_app (no visualizer/torch).
 
@@ -62,6 +63,7 @@ def create_test_app(
         recordings_api=recordings_api,
         recordings_dir=recordings_dir,
         detector_manager=None,
+        event_bus=event_bus,
         enable_auth=with_auth,
         secure_cookies=False,
         title="SpectraX API Test",

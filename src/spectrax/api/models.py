@@ -14,10 +14,12 @@ from pydantic import BaseModel
 from spectrax.config import (
     AppearanceConfig,
     DetectionConfig,
+    EventsConfig,
     MediamtxConfig,
     NetworkConfig,
     RecordingConfig,
 )
+from spectrax.events import EventType
 
 
 class LogoutResponse(BaseModel):
@@ -139,6 +141,24 @@ class RecordingSummary(BaseModel):
     by_camera: dict[str, CameraSummary]
 
 
+# --- events ---------------------------------------------------------------
+
+
+class Event(BaseModel):
+    """Event envelope, identical in ``GET /events`` and each SSE ``data:`` line."""
+
+    v: int
+    id: str  # monotonic; pass as Last-Event-ID / after_id
+    type: EventType
+    ts: str  # ISO-8601 UTC
+    stream_id: Optional[str]
+    data: dict[str, Any]
+
+
+class EventList(BaseModel):
+    events: list[Event]
+
+
 # --- system ---------------------------------------------------------------
 
 
@@ -162,4 +182,5 @@ class RedactedConfig(BaseModel):
     detection: DetectionConfig
     appearance: AppearanceConfig
     recording: RecordingConfig
+    events: EventsConfig
     mediamtx: MediamtxConfig

@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import Response, StreamingResponse
 from fastapi.routing import APIRoute
@@ -21,12 +21,14 @@ from spectrax import __version__
 from spectrax.api import models
 from spectrax.api.deps import (
     get_detector_manager,
+    get_event_bus,
     get_recordings_api,
     get_recordings_dir,
     get_settings,
 )
 from spectrax.api.errors import V1_PREFIX, ErrorResponse
 from spectrax.auth_gate import AuthPrincipal, require_read
+from spectrax.events import EventType, sse_stream
 from spectrax.routes import auth, files, recordings, statistics, video
 
 _ERRORS: dict[int | str, dict[str, Any]] = {
@@ -182,6 +184,44 @@ router.add_api_route(
 )
 async def stream_stats(stream_id: str, api: Any = Depends(get_recordings_api)):
     return api.get_stream_stats(stream_id)
+
+
+# --- events ---------------------------------------------------------------
+
+
+@router.get("/events", response_model=models.EventList, tags=["events"])
+def list_events(
+    type: Optional[EventType] = None,
+    stream_id: Optional[str] = None,
+    after_id: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=1000),
+    bus: Any = Depends(get_event_bus),
+):
+    """Event history, oldest first. Page with ``after_id`` = last id seen."""
+    events = bus.query(after_id=after_id, type=type, stream_id=stream_id, limit=limit)
+    return {"events": events}
+
+
+@router.get(
+    "/events/stream",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/event-stream": {}}}},
+    tags=["events"],
+)
+async def stream_events(
+    request: Request,
+    last_event_id_header: Optional[int] = Header(None, alias="Last-Event-ID", ge=0),
+    last_event_id: Optional[int] = Query(None, ge=0),
+    bus: Any = Depends(get_event_bus),
+):
+    """SSE: replays ids > ``Last-Event-ID`` (header, or query fallback), then streams live."""
+    queue = bus.subscribe()  # before replay, so nothing published meanwhile is missed
+    after = last_event_id_header if last_event_id_header is not None else last_event_id
+    return StreamingResponse(
+        sse_stream(bus, queue, after, request.is_disconnected),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 # --- system ---------------------------------------------------------------

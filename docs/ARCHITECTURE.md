@@ -66,12 +66,17 @@ spectrax serve --config config/spectrax.yml
 
 - **Main process:** uvicorn + FastAPI.
 - **Lifespan startup:** secrets/settings → optional MediaMTX child → recording DB → detectors.
+  uvicorn accepts requests only after startup returns, so MediaMTX's auth callback is
+  unreachable while detectors make their first RTSP attempt; that attempt is denied and the
+  capture loop retries every `detection.stream.reconnect_interval` seconds.
 - **Lifespan shutdown:** stop detectors → close DB → terminate MediaMTX.
 - No daemon-thread API server; no `os._exit` watchdog.
 
 ### Production Linux (`mediamtx.managed: false`)
 
 - systemd `mediamtx.service` + `spectrax.service` (`After=mediamtx.service`).
+  MediaMTX's config must point `authHTTPAddress` at the core's loopback port; until the
+  core is serving, every stream connection is denied (see `deploy/README.md`).
 - `spectrax serve --no-mediamtx` or config `mediamtx.managed: false`.
 - Secrets: `SPECTRAX_SECRETS_BACKEND=file`, `SPECTRAX_STATE_DIR=/var/lib/spectrax`.
 
@@ -129,6 +134,7 @@ Tests use `create_app(...)` / `tests.conftest.create_test_app` without MediaMTX 
 | API keys (`sx_…`, SHA-256 hashed) | Machine clients; scopes `read` / `admin` |
 | Fail-closed | No admin hash → login **503** |
 | Keychain service name | Still `video-feed-mediamtx` (compat) |
+| Stream auth (Phase 3) | MediaMTX holds no passwords: `authMethod: http` asks `POST /internal/mediamtx-auth` (loopback peers only; publisher may publish, viewer may read) |
 
 ## Data flow
 
@@ -154,7 +160,7 @@ Markers: `unit`, `api`, `db`, `recording`, `detection`, `slow`, `requires_mediam
 | 0 Security | Done |
 | 1 Repackage (`src/spectrax`) | Done |
 | 2 DI + lifespan + CLI | Done |
-| 3 `/api/v1` + SSE EventBus | In progress (MediaMTX auth callback left) |
+| 3 `/api/v1` + SSE EventBus + MediaMTX auth callback | Done |
 | 4 Docs polish + first external module | Partial (this doc set updated early) |
 
 ## Contributing

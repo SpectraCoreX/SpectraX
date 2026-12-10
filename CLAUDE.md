@@ -104,15 +104,23 @@ Never commit directly to `main`.
   player cannot play. Re-verify playback after any OpenCV bump.
 - **RTSPS uses a self-signed cert** generated at runtime (`server.crt` /
   `server.key` at the repo root, gitignored); clients will show security
-  warnings. The generated `mediamtx.yml` is written under `state_dir()`. API auth is session cookie or bearer API key (Phase 0).
+  warnings. The generated `mediamtx.yml` is written under `state_dir()` and holds
+  no stream passwords. API auth is session cookie or bearer API key (Phase 0).
+- **MediaMTX stream auth is an HTTP callback** (`authMethod: http` →
+  `POST /internal/mediamtx-auth`, `routes/mediamtx_auth.py`). Only loopback TCP
+  peers may call it (403 otherwise; `X-Forwarded-For` ignored); it bypasses
+  session/bearer auth. So `network.bind` must be `127.0.0.1`, `0.0.0.0`, `::1`
+  or `::` — a specific LAN IP is rejected. MediaMTX listeners bind to the same
+  address. Detectors' first RTSP attempt can fail until uvicorn is serving; the
+  capture loop's reconnect covers it.
 - **Path helpers** for config/models/TLS live in `spectrax.paths` — do not
   reintroduce `Path(__file__).parent.parent / "config"`.
 - **`/api/v1` is the module contract** (`routes/v1.py`, models in `api/models.py`).
   `docs/openapi-v1.json` is frozen: after changing a v1 route, run
   `python scripts/export_openapi_v1.py` or `test_openapi_contract.py` fails.
   Legacy un-versioned routes stay until the dashboard moves (Phase 4).
-  The MediaMTX auth callback is not shipped yet. When code and docs disagree,
-  trust the code and update docs in the same PR.
+  The `/internal` callback must stay out of the schema (`include_in_schema=False`).
+  When code and docs disagree, trust the code and update docs in the same PR.
 - **Events** (`spectrax/events.py`): `EventBus.publish` runs on detector/recorder
   threads, inserts into the `events` table of `recordings.db` (WAL), then fans out
   to SSE queues via `call_soon_threadsafe`. Never `await` or do network I/O in it.

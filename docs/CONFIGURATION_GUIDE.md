@@ -50,6 +50,10 @@ network:
 | `127.0.0.1` | Localhost only (**default**, recommended) |
 | `0.0.0.0` | All interfaces — only after admin password + auth are configured |
 
+MediaMTX listeners (RTSP 8554, RTSPS 8322, HLS 8888) bind to the same address. Other
+addresses (a specific LAN IP) are rejected at startup: MediaMTX authenticates streams by
+calling the core on loopback, which needs the core listening on `127.0.0.1`/`::1`.
+
 There is **no** `api_port` / `/paths` server anymore (removed Phase 0).
 
 Dashboard/API port is `detection.port` (default 8080).

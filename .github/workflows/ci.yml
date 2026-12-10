@@ -47,6 +47,9 @@ jobs:
             src/spectrax/routes/v1.py \
             src/spectrax/routes/statistics.py \
             src/spectrax/routes/__init__.py \
+            src/spectrax/routes/mediamtx_auth.py \
+            tests/test_mediamtx_auth.py \
+            tests/test_mediamtx_integration.py \
             src/spectrax/api/errors.py \
             src/spectrax/api/models.py \
             scripts/export_openapi_v1.py \
@@ -80,4 +83,5 @@ jobs:
             tests/test_package_layout.py \
             tests/test_events.py \
             tests/test_api_events.py \
+            tests/test_mediamtx_auth.py \
             -m "not slow and not requires_mediamtx"

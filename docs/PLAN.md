@@ -1,6 +1,6 @@
 # SpectraX Modernization & Re-architecture Plan
 
-> Status: **Phase 0–2 on `main`** · Phase 3 in progress (items 1, 2, 4, 5 done) ·
+> Status: **Phase 0–3 on `main`** (Phase 3 complete) ·
 > Written 2026-08-09 · Phase 1 merged 2026-08-10 · Phase 2 started 2026-08-10
 >
 > Sources: full-codebase survey, security audit, and architecture design produced 2026-08-09;
@@ -294,7 +294,7 @@ URLs, Phase 0 tests as the regression net.
 ### Phase 3 — Module contract — 1 week
 1. ~~`/api/v1` prefix; pydantic response models on every endpoint.~~ — **done** (`routes/v1.py`, `api/models.py`; legacy paths kept until Phase 4).
 2. ~~`events` table + `EventBus` + SSE endpoint with `Last-Event-ID` replay; retention cleanup.~~ — **done** (`events.py`, `GET /api/v1/events`, `/api/v1/events/stream`, `events.retention_days`).
-3. MediaMTX auth callback (`authMethod: http`); HLS creds-in-URL removed.
+3. ~~MediaMTX auth callback (`authMethod: http`); HLS creds-in-URL removed.~~ — **done** (`routes/mediamtx_auth.py`, loopback-only; generated `mediamtx.yml` has no passwords and binds listeners to `network.bind`).
 4. ~~Publish the OpenAPI spec as the documented, frozen v1 contract.~~ — **done** (`docs/openapi-v1.json`, drift test in `tests/test_openapi_contract.py`).
 5. ~~Integration test: detection → event row → SSE delivery.~~ — **done** (`tests/test_api_events.py`).
 

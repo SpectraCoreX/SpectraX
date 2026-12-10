@@ -250,7 +250,7 @@ CI runs that suite on Ubuntu × Python 3.11/3.12 (no torch).
 | [API Documentation](docs/API.md) | Integrators |
 | [Architecture](docs/ARCHITECTURE.md) | Contributors |
 | [Tracking guide](docs/tracking_usage_guide.md) | Tracking feature |
-| [Modernization plan](docs/PLAN.md) | Roadmap (Phase 0–2 done; Phase 3 in progress) |
+| [Modernization plan](docs/PLAN.md) | Roadmap (Phase 0–3 done) |
 | [Deploy](deploy/README.md) | systemd / headless |
 
 ## License

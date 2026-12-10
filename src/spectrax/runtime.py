@@ -78,18 +78,17 @@ def _generate_self_signed_cert(key: Path, cert: Path) -> None:
     os.chmod(key, 0o600)
 
 
-def start_mediamtx_for_settings(settings: SpectraXSettings, store: SecretsStore) -> Any:
-    """Write mediamtx.yml under state_dir and launch the process."""
+def start_mediamtx_for_settings(settings: SpectraXSettings) -> Any:
+    """Write mediamtx.yml (no secrets) under state_dir and launch the process."""
     from spectrax.mediamtx import process as mtx
 
-    creds = get_credentials(store)
     tls_key, tls_cert = _resolve_tls_paths(settings)
     cfg_path = state_dir() / "mediamtx.yml"
     write_cfg(
         cfg_path,
         settings.network.bind,
         list(settings.cameras),
-        creds,
+        settings.detection.port,
         tls_key=tls_key,
         tls_cert=tls_cert,
     )
@@ -195,9 +194,15 @@ def make_production_lifespan(
 
             if manage_mediamtx and settings.mediamtx.managed:
                 logger.info("Starting managed MediaMTX...")
-                mediamtx_proc = start_mediamtx_for_settings(settings, app.state.secrets)
+                mediamtx_proc = start_mediamtx_for_settings(settings)
                 app.state.mediamtx_process = mediamtx_proc
-                await asyncio.sleep(1.0)  # stabilize before detectors connect
+                await asyncio.sleep(1.0)  # let MediaMTX open its listeners
+
+            # MediaMTX authenticates every connection via /internal/mediamtx-auth,
+            # but uvicorn only accepts requests after this lifespan startup returns.
+            # A detector's first RTSP attempt can therefore be denied; its capture
+            # loop retries every detection.stream.reconnect_interval seconds, so it
+            # connects once the server is up. Cameras publishing early retry likewise.
 
             if start_detection and (settings.detection.enabled or settings.recording.enabled):
                 logger.info("Starting detection/recording stack...")

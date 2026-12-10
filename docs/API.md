@@ -128,7 +128,7 @@ Notes:
 - Unknown stream ids return `404` (legacy `/video/jpeg/{id}` returns a placeholder frame).
 - `/system/health` reports `degraded` when the detector manager or recordings DB is not wired.
 - Not in v1: `GET /api/alerts` (superseded by `/api/v1/events`) and `/internal/mediamtx-auth`
-  (later Phase 3 PR).
+  (MediaMTX's private auth callback, see [Internal](#internal-mediamtx-auth-callback)).
 
 ### Events
 
@@ -303,7 +303,29 @@ Serve a file under the configured recordings directory.
 |----------|--------|
 | `GET /paths` | **Removed** (Phase 0) — was unauthenticated side-server |
 | `POST /auth/verify` | **Removed** — MediaMTX stream verify, not API auth |
-| `/internal/mediamtx-auth` | **Phase 3** — later PR |
+
+---
+
+## Internal: MediaMTX auth callback
+
+`POST /internal/mediamtx-auth` — called by MediaMTX (`authMethod: http`) for every
+publish/read attempt. Not part of the API contract and hidden from OpenAPI.
+
+**Auth:** none, but only a **loopback TCP peer** (`127.0.0.1` / `::1`) may call it. Any
+other peer gets **403**, even with a valid session or stream credentials;
+`X-Forwarded-For` is ignored.
+
+Body (sent by MediaMTX): `{"user", "password", "ip", "action", "path", "protocol", "id", "query"}`.
+
+| Credentials | Allowed actions (configured `cameras` paths only) |
+|-------------|----------------------------------------------------|
+| publisher | `publish`, `read`, `playback` |
+| viewer | `read`, `playback` |
+| anything else, empty, `api` / `metrics` / `pprof`, unknown path | denied |
+
+Returns **200** to allow, **401** to deny. With empty credentials MediaMTX turns the 401
+into an auth challenge, so RTSP clients that probe without credentials retry with them.
+Denials are logged at INFO with user, ip and action (never the password).
 
 ---
 

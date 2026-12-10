@@ -15,11 +15,35 @@
    export SPECTRAX_SECRETS_BACKEND=file
    spectrax admin set-password
    ```
-5. Install units from `deploy/systemd/` into `/etc/systemd/system/`, then:
+5. Write `/etc/spectrax/mediamtx.yml`. MediaMTX holds no stream passwords: it asks the
+   core over HTTP for every publish/read, so the file needs no secrets but must point at
+   the core's port (`detection.port`, default 8080) on loopback:
+   ```yaml
+   authMethod: http
+   authHTTPAddress: http://127.0.0.1:8080/internal/mediamtx-auth
+   authHTTPExclude: []
+   rtspAddress: 127.0.0.1:8554     # same host as network.bind
+   rtspsAddress: 127.0.0.1:8322
+   hlsAddress: 127.0.0.1:8888
+   rtspTransports: [tcp]
+   rtmp: false
+   webrtc: false
+   srt: false
+   paths:
+     video/camera-1: {source: publisher}   # one entry per camera in spectrax.yml
+   ```
+   Add `rtspEncryption: strict` plus `rtspServerKey`/`rtspServerCert` for RTSPS. The
+   managed mode writes the same keys to `$SPECTRAX_STATE_DIR/mediamtx.yml`; compare with it.
+   `network.bind` must be `127.0.0.1` or `0.0.0.0`: the core only accepts the callback
+   from a loopback peer.
+6. Install units from `deploy/systemd/` into `/etc/systemd/system/`, then:
    ```bash
    systemctl daemon-reload
    systemctl enable --now mediamtx spectrax
    ```
+   Dependency: MediaMTX denies every stream connection until `spectrax` is serving, since
+   each one is checked through the callback. `spectrax.service` starts after
+   `mediamtx.service`; cameras and detectors retry until the core is up.
 
 ## macOS / development
 

@@ -6,7 +6,9 @@ After=network.target
 Type=simple
 User=spectrax
 Group=spectrax
-# Generate once with: spectrax doctor --write-mediamtx-config (or copy from core)
+# Config holds no secrets; it must set authMethod: http and point authHTTPAddress at
+# the core (http://127.0.0.1:<detection.port>/internal/mediamtx-auth). See deploy/README.md.
+# Streams are denied until spectrax.service is serving.
 ExecStart=/usr/local/bin/mediamtx /etc/spectrax/mediamtx.yml
 Restart=on-failure
 RestartSec=3

@@ -54,7 +54,7 @@ async def mediamtx_auth(
     store: SecretsStore = Depends(get_secrets),
     settings: Any = Depends(get_settings),
 ) -> Response:
-    """Allow publish for the publisher, read/playback for publisher or viewer."""
+    """Allow publish for the publisher, read/playback for the viewer."""
     if not is_loopback_peer(request):
         raise HTTPException(status_code=403, detail="Forbidden")
 
@@ -63,7 +63,7 @@ async def mediamtx_auth(
     is_viewer = _matches(body.user, body.password, creds["read_user"], creds["read_pass"])
     allowed = body.path in settings.cameras and (
         (body.action == "publish" and is_publisher)
-        or (body.action in ("read", "playback") and (is_publisher or is_viewer))
+        or (body.action in ("read", "playback") and is_viewer)
     )
     if allowed:
         return Response(status_code=200)

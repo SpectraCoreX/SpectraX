@@ -41,10 +41,11 @@ def _ask(app, user, password, action, *, client=LOOPBACK, path=CAM, **extra):
         return c.post(URL, json=body)
 
 
-def test_publisher_may_publish_and_read(app, creds):
-    for action in ("publish", "read", "playback"):
-        r = _ask(app, creds["publish_user"], creds["publish_pass"], action)
-        assert r.status_code == 200, action
+def test_publisher_may_publish_only(app, creds):
+    user, pw = creds["publish_user"], creds["publish_pass"]
+    assert _ask(app, user, pw, "publish").status_code == 200
+    for action in ("read", "playback"):
+        assert _ask(app, user, pw, action).status_code == 401, action
 
 
 def test_viewer_may_read_not_publish(app, creds):

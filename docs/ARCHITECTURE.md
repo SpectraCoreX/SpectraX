@@ -134,7 +134,7 @@ Tests use `create_app(...)` / `tests.conftest.create_test_app` without MediaMTX 
 | API keys (`sx_…`, SHA-256 hashed) | Machine clients; scopes `read` / `admin` |
 | Fail-closed | No admin hash → login **503** |
 | Keychain service name | Still `video-feed-mediamtx` (compat) |
-| Stream auth (Phase 3) | MediaMTX holds no passwords: `authMethod: http` asks `POST /internal/mediamtx-auth` (loopback peers only; publisher may publish/read, viewer may read) |
+| Stream auth (Phase 3) | MediaMTX holds no passwords: `authMethod: http` asks `POST /internal/mediamtx-auth` (loopback peers only; publisher may publish, viewer may read) |
 
 ## Data flow
 

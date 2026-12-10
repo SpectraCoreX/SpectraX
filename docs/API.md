@@ -319,7 +319,7 @@ Body (sent by MediaMTX): `{"user", "password", "ip", "action", "path", "protocol
 
 | Credentials | Allowed actions (configured `cameras` paths only) |
 |-------------|----------------------------------------------------|
-| publisher | `publish`, `read`, `playback` |
+| publisher | `publish` |
 | viewer | `read`, `playback` |
 | anything else, empty, `api` / `metrics` / `pprof`, unknown path | denied |
 

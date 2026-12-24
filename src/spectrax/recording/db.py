@@ -649,7 +649,9 @@ class RecordingsAPI:
                 # Camera/stream stats
                 stream = rec.get('stream_id') or rec.get('stream_name', 'unknown')
                 if stream not in camera_stats:
-                    camera_stats[stream] = {'count': 0, 'duration_seconds': 0}
+                    camera_stats[stream] = {
+                        'count': 0, 'duration_seconds': 0, 'stream_name': rec['stream_name']
+                    }
                 camera_stats[stream]['count'] += 1
                 if rec.get('duration'):
                     camera_stats[stream]['duration_seconds'] += rec['duration']

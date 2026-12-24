@@ -130,6 +130,7 @@ class TrackerSummary(BaseModel):
 class CameraSummary(BaseModel):
     count: int
     duration_seconds: float
+    stream_name: str
 
 
 class RecordingSummary(BaseModel):

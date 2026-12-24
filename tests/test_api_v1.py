@@ -319,6 +319,15 @@ def test_v1_recordings_filter_by_stream_name(v1_client):
     assert query()["total"] == 4
 
 
+def test_v1_summary_names_each_camera(v1_client):
+    _add_recording(v1_client, "run-2", "front")
+    r = v1_client.get("/api/v1/stats/summary", headers=_bearer(v1_client, "read"))
+    assert r.json()["by_camera"] == {
+        "cam1": {"count": 1, "duration_seconds": 12.0, "stream_name": "cam1"},
+        "run-2": {"count": 1, "duration_seconds": 3.0, "stream_name": "front"},
+    }
+
+
 # --- errors ---------------------------------------------------------------
 
 

@@ -127,6 +127,8 @@ Notes:
   `start_date`, `end_date`, `object_type`, `min_confidence`, `sort_by`, `sort_order`, `days`).
 - `/recordings` also takes `stream_name` (exact match, for example `iphone` for the camera
   `video/iphone`). Use it to list a camera's clips: stream ids change on every start.
+- `by_camera` in `/stats/summary` is keyed by stream id, so a camera has one entry per server
+  run. Group the entries by their `stream_name` to get totals per camera.
 - v1 recording payloads omit server file paths and legacy `file_url`/`thumbnail_url`; fetch
   media through `/api/v1/recordings/{id}/video` and `/thumbnail`.
 - Unknown stream ids return `404` (legacy `/video/jpeg/{id}` returns a placeholder frame).

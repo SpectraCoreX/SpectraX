@@ -48,6 +48,7 @@ def test_detector_publishes_stream_transitions_only(test_db_path):
     detector.running = True
     for online in (True, True, False, False, True):
         detector._set_online(online)
+        assert detector.get_status()["online"] is online
     events = bus.query()
     assert [e["type"] for e in events] == ["stream.online", "stream.offline", "stream.online"]
     assert {e["stream_id"] for e in events} == {detector.detector_id}

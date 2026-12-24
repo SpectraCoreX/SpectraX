@@ -486,6 +486,7 @@ class RTSPObjectDetector:
         """Get detector status information."""
         return {
             "running": self.running,
+            "online": self._online,
             "fps": self.fps,
             "source": self._mask_credentials(self.source_url),
             "model": self.model_path,

@@ -389,12 +389,22 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "streams_online": {
+            "title": "Streams Online",
+            "type": "integer"
+          },
+          "streams_total": {
+            "title": "Streams Total",
+            "type": "integer"
           }
         },
         "required": [
           "status",
           "detectors",
-          "recordings"
+          "recordings",
+          "streams_online",
+          "streams_total"
         ],
         "title": "Health",
         "type": "object"
@@ -806,6 +816,10 @@
             "title": "Name",
             "type": "string"
           },
+          "online": {
+            "title": "Online",
+            "type": "boolean"
+          },
           "recording_stats": {
             "anyOf": [
               {
@@ -839,6 +853,7 @@
         "required": [
           "name",
           "running",
+          "online",
           "fps",
           "source",
           "model",
@@ -932,6 +947,10 @@
             "title": "Name",
             "type": "string"
           },
+          "online": {
+            "title": "Online",
+            "type": "boolean"
+          },
           "resolution": {
             "items": {
               "type": "integer"
@@ -955,6 +974,7 @@
         "required": [
           "name",
           "running",
+          "online",
           "fps",
           "source",
           "model",

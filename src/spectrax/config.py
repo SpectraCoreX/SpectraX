@@ -20,13 +20,13 @@ from .paths import default_config_path
 # ---------------------------------------------------------------------------
 
 
-def _host_port(host: str, port: int) -> str:
+def host_port(host: str, port: int) -> str:
     """``host:port`` with IPv6 literals bracketed, as MediaMTX listeners expect."""
     return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
 
 
-def _auth_callback_host(bind_ip: str) -> str:
-    """Loopback address where MediaMTX reaches the core's auth callback."""
+def loopback_host(bind_ip: str) -> str:
+    """Loopback address the core and MediaMTX use to reach each other."""
     if bind_ip in ("0.0.0.0", "127.0.0.1"):
         return "127.0.0.1"
     if bind_ip in ("::", "::1"):
@@ -51,7 +51,7 @@ def create_config(
     ``/internal/mediamtx-auth`` on ``core_port``. Listeners bind to ``bind_ip``;
     unused protocols and the api/metrics/pprof/playback servers stay off.
     """
-    callback = _host_port(_auth_callback_host(bind_ip), core_port)
+    callback = host_port(loopback_host(bind_ip), core_port)
     config: Dict[str, Any] = {
         "paths": {path: {"source": "publisher"} for path in paths},
         "authMethod": "http",
@@ -59,10 +59,10 @@ def create_config(
         "authHTTPExclude": [],  # api/metrics/pprof go to the callback too, which denies them
         "rtsp": True,
         "rtspTransports": ["tcp"],
-        "rtspAddress": _host_port(bind_ip, 8554),
-        "rtspsAddress": _host_port(bind_ip, 8322),
+        "rtspAddress": host_port(bind_ip, 8554),
+        "rtspsAddress": host_port(bind_ip, 8322),
         "hls": True,
-        "hlsAddress": _host_port(bind_ip, 8888),
+        "hlsAddress": host_port(bind_ip, 8888),
         "rtmp": False,
         "webrtc": False,
         "srt": False,

@@ -38,6 +38,7 @@ class StreamRecordingStats(BaseModel):
 class StreamStatus(BaseModel):
     name: str
     running: bool
+    online: bool  # frames are arriving from the camera
     fps: float
     source: str  # credentials masked by the detector
     model: str
@@ -166,6 +167,8 @@ class Health(BaseModel):
     status: Literal["ok", "degraded"]
     detectors: bool
     recordings: bool
+    streams_online: int
+    streams_total: int
 
 
 class SystemStatus(BaseModel):

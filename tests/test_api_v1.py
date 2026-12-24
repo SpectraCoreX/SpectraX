@@ -26,6 +26,7 @@ PASSWORD = "test-password-123"
 
 _STATUS = {
     "running": True,
+    "online": True,
     "fps": 12.5,
     "source": "rtsps://***@host:8554/cam1",
     "model": "yolov8n.pt",
@@ -354,6 +355,24 @@ def test_v1_server_error_envelope_has_no_leak(v1_client, monkeypatch, test_recor
     assert r.status_code == 500
     _assert_envelope(r.json(), "internal_server_error")
     assert test_recordings_dir not in r.text and "sqlite" not in r.text
+
+
+@pytest.mark.parametrize(
+    ("online", "status", "count"),
+    [([True, True], "ok", 2), ([True, False], "degraded", 1), ([], "degraded", 0)],
+)
+def test_health_is_ok_only_when_every_camera_is_online(v1_client, online, status, count):
+    class Manager(FakeDetectorManager):
+        def get_detector_status(self, detector_id=None):
+            return {str(i): {**_STATUS, "online": up} for i, up in enumerate(online)}
+
+    v1_client.app.state.detector_manager = Manager()
+    key = creds_mod.create_api_key(v1_client.app.state.secrets, "health", scope="read")
+    body = v1_client.get(
+        "/api/v1/system/health", headers={"Authorization": f"Bearer {key}"}
+    ).json()
+    assert body["status"] == status
+    assert (body["streams_online"], body["streams_total"]) == (count, len(online))
 
 
 def test_v1_unhandled_error_envelope(v1_client):

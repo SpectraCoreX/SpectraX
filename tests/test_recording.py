@@ -8,11 +8,122 @@ import os
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
+import pytest
 
+from spectrax.recording import recorder as recorder_module
 from spectrax.recording.recorder import RecordingManager
 import numpy as np
 import cv2
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """Fake wall clock for the recorder, so timing tests need no sleeping."""
+    fake = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr(
+        recorder_module, "time", SimpleNamespace(time=lambda: fake.now, sleep=time.sleep)
+    )
+    return fake
+
+
+def _feed(recorder, clock, start, seconds, fps=10):
+    """Add frames at a steady rate; return the time the next frame is due."""
+    for i in range(round(seconds * fps)):
+        clock.now = start + i / fps
+        recorder.add_frame("cam", np.zeros((48, 64, 3), dtype=np.uint8))
+    return start + seconds
+
+
+def _detect(recorder):
+    frame = np.zeros((48, 64, 3), dtype=np.uint8)
+    recorder.handle_detection("cam", [{"class": "person", "confidence": 0.9}], 0.9, frame)
+
+
+def _finish(recorder):
+    """Finalize the only clip; return (file fps, file frame count, DB duration)."""
+    (recording_id,) = recorder.active_recordings
+    recorder._finalize_recording(recording_id)
+    path, duration = recorder.db_conn.execute(
+        "SELECT file_path, duration FROM recordings"
+    ).fetchone()
+    recorder.stop()
+    capture = cv2.VideoCapture(path)
+    fps = capture.get(cv2.CAP_PROP_FPS)
+    frames = capture.get(cv2.CAP_PROP_FRAME_COUNT)
+    capture.release()
+    return fps, frames, duration
+
+
+@pytest.mark.recording
+@pytest.mark.parametrize("pre_buffer", [0, 10])
+@pytest.mark.parametrize("connect_delay", [4, 30])
+def test_clip_timing_ignores_time_before_first_frame(
+    test_recordings_dir, clock, connect_delay, pre_buffer
+):
+    recorder = RecordingManager(
+        recordings_dir=test_recordings_dir, codec="mp4v", pre_detection_buffer=pre_buffer
+    )
+    recorder.register_stream("cam", "cam")
+
+    next_frame = _feed(recorder, clock, clock.now + connect_delay, seconds=2)
+    _detect(recorder)
+    _feed(recorder, clock, next_frame, seconds=3)
+    fps, frames, duration = _finish(recorder)
+
+    # 3s after the detection, its own frame, and the buffered 2s before it if kept
+    assert frames == 31 + (20 if pre_buffer else 0)
+    assert fps == pytest.approx(10, rel=0.05)
+    assert duration == pytest.approx(frames / fps, abs=0.15)
+
+
+@pytest.mark.recording
+def test_clip_after_an_outage_keeps_real_speed(test_recordings_dir, clock):
+    recorder = RecordingManager(
+        recordings_dir=test_recordings_dir, codec="mp4v", pre_detection_buffer=10
+    )
+    recorder.register_stream("cam", "cam")
+
+    next_frame = _feed(recorder, clock, clock.now, seconds=2)
+    _feed(recorder, clock, next_frame + 6, seconds=2)
+    _detect(recorder)
+    fps, frames, duration = _finish(recorder)
+
+    assert frames == 21  # nothing from before the outage
+    assert fps == pytest.approx(10, rel=0.05)
+    assert duration == pytest.approx(2.1, abs=0.15)
+
+
+@pytest.mark.recording
+def test_pre_buffer_keeps_only_the_configured_seconds(test_recordings_dir, clock):
+    recorder = RecordingManager(
+        recordings_dir=test_recordings_dir, codec="mp4v", pre_detection_buffer=3
+    )
+    recorder.register_stream("cam", "cam")
+
+    _feed(recorder, clock, clock.now, seconds=20)
+    stats = recorder.get_recording_stats()["stream_info"]["cam"]
+    recorder.stop()
+
+    assert stats["buffer_size"] == pytest.approx(30, abs=1)
+    assert stats["actual_fps"] == pytest.approx(10, rel=0.05)
+
+
+@pytest.mark.recording
+def test_backwards_clock_step_does_not_grow_the_buffer(test_recordings_dir, clock):
+    recorder = RecordingManager(
+        recordings_dir=test_recordings_dir, codec="mp4v", pre_detection_buffer=3
+    )
+    recorder.register_stream("cam", "cam")
+
+    next_frame = _feed(recorder, clock, clock.now, seconds=5)
+    _feed(recorder, clock, next_frame - 600, seconds=20)
+    stats = recorder.get_recording_stats()["stream_info"]["cam"]
+    recorder.stop()
+
+    assert stats["buffer_size"] == pytest.approx(30, abs=1)
+    assert stats["actual_fps"] == pytest.approx(10, rel=0.05)
 
 def create_test_frame(width=640, height=480, text="Test Frame", frame_num=0):
     """Create a test frame with some text."""

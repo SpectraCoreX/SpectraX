@@ -46,6 +46,8 @@ def served(monkeypatch, base_config, store):
 
     calls = []
     monkeypatch.setattr(uvicorn, "run", lambda app, **kw: calls.append((app, kw)))
+    # CI has no MediaMTX binary, and nothing is launched here.
+    monkeypatch.setattr("spectrax.mediamtx.process.check_installed", lambda: None)
     return calls
 
 

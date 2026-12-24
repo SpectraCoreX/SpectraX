@@ -84,6 +84,37 @@ def test_detector_detection_events_carry_stream_name(test_db_path):
     bus.close()
 
 
+def test_detection_event_subscriber_sees_the_annotated_frame(test_db_path):
+    """The notifier fetches snapshot.jpg as soon as the event arrives."""
+    torch = pytest.importorskip("torch")
+    from ultralytics.engine.results import Results
+
+    from spectrax.detection.detector import RTSPObjectDetector
+
+    detector = RTSPObjectDetector("rtsp://u:p@host:8554/video/cam1")
+    detector.tracker = None
+    frame = np.zeros((48, 64, 3), dtype=np.uint8)
+    detector.latest_frame = frame  # the frame before the detection
+    seen = []
+
+    class Bus(EventBus):
+        def publish(self, type, stream_id, data):
+            seen.append((detector.latest_frame.copy(), detector.detections))
+            return super().publish(type, stream_id, data)
+
+    detector.event_bus = bus = Bus(test_db_path)
+    boxes = torch.tensor([[1.0, 2.0, 30.0, 40.0, 0.5, 0.0]])
+    results = [Results(frame, path="", names={0: "person"}, boxes=boxes)]
+    annotated, detections = detector._process_results(frame, results)
+
+    ((seen_frame, seen_detections),) = seen
+    assert annotated.any()  # the box was drawn
+    assert np.array_equal(seen_frame, annotated)
+    assert seen_detections == detections
+    assert [d["class"] for d in detections] == ["person"]
+    bus.close()
+
+
 # --- shutdown -------------------------------------------------------------
 
 

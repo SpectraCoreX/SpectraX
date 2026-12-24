@@ -316,11 +316,7 @@ class RTSPObjectDetector:
                 results = self.model(frame, conf=self.confidence, verbose=False)
                 
                 # Process results
-                processed_frame, detections = self._process_results(frame, results)
-                
-                # Store latest processed frame and detections
-                self.latest_frame = processed_frame
-                self.detections = detections
+                self._process_results(frame, results)
                 
             except queue.Empty:
                 # No frames in the buffer
@@ -365,6 +361,10 @@ class RTSPObjectDetector:
         
         # Convert to legacy format for backward compatibility with recording manager
         detections_list = self._sv_to_legacy_format(detections_sv, result.names)
+        
+        # Store before publishing: subscribers fetch the snapshot on the event
+        self.latest_frame = annotated_frame
+        self.detections = detections_list
         
         # Calculate max confidence for recording trigger
         max_conf = float(detections_sv.confidence.max()) if len(detections_sv) > 0 else 0

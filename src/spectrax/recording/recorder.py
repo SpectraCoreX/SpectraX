@@ -84,6 +84,7 @@ class RecordingManager:
         self.db_conn = None
         self._lock = threading.RLock()
         self.running = False
+        self._stop_event = threading.Event()
         self.cleanup_thread = None
         self.event_bus = event_bus
         
@@ -130,7 +131,11 @@ class RecordingManager:
         # logger.info("Recording manager started")
         
     def stop(self):
-        """Stop all recording manager threads."""
+        """Save active recordings and stop. Safe to call again: several owners do."""
+        with self._lock:
+            if self._stop_event.is_set():
+                return
+            self._stop_event.set()
         logger.info("Stopping recording manager...")
         self.running = False
         
@@ -572,14 +577,9 @@ class RecordingManager:
                 
     def _storage_cleanup_loop(self):
         """Background thread to periodically check storage usage and cleanup if needed."""
-        while self.running:
+        # Run cleanup check every hour
+        while not self._stop_event.wait(3600):
             try:
-                # Run cleanup check every hour
-                time.sleep(3600)
-                
-                if not self.running:
-                    break
-                
                 if self.event_bus:
                     self.event_bus.prune()
                     

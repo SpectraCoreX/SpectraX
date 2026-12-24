@@ -243,3 +243,41 @@ async def test_dropped_subscriber_stream_ends(test_db_path):
     with pytest.raises(StopAsyncIteration):
         await asyncio.wait_for(anext(stream), 1.0)
     bus.close()
+
+
+# --- shutdown -------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_end_streams_sends_queued_events_then_ends_the_stream(bus):
+    queue = bus.subscribe()
+    bus.publish("stream.online", "cam1", {})
+    await asyncio.sleep(0)
+    bus.end_streams()
+    stream = sse_stream(bus, queue, None, _never_disconnected)
+    frames = await asyncio.wait_for(_collect(stream), 1.0)
+    assert [f.split("\n", 1)[0] for f in frames] == ["id: 1"]
+
+
+@pytest.mark.asyncio
+async def test_end_streams_ends_a_stream_whose_queue_is_full(test_db_path):
+    bus = EventBus(test_db_path, queue_size=1)
+    queue = bus.subscribe()
+    bus.publish("stream.online", "cam1", {})
+    await asyncio.sleep(0)
+    bus.end_streams()
+    stream = sse_stream(bus, queue, None, _never_disconnected)
+    assert await asyncio.wait_for(_collect(stream), 1.0) == []
+    bus.close()
+
+
+@pytest.mark.asyncio
+async def test_stream_opened_during_shutdown_ends_after_replay(bus):
+    bus.publish("stream.online", "cam1", {})
+    bus.end_streams()
+    stream = sse_stream(bus, bus.subscribe(), 0, _never_disconnected)
+    assert len(await asyncio.wait_for(_collect(stream), 1.0)) == 1
+
+
+async def _collect(stream) -> list[str]:
+    return [frame async for frame in stream]

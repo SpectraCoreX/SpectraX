@@ -5,11 +5,15 @@ Needs the cv extra (cv2/supervision); skipped in the slim CI env.
 
 from __future__ import annotations
 
+import sqlite3
+import time
+
 import pytest
 
 pytest.importorskip("cv2")
 pytest.importorskip("supervision")
 
+import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
 from spectrax.events import EventBus  # noqa: E402
@@ -77,4 +81,148 @@ def test_detector_detection_events_carry_stream_name(test_db_path):
     assert [e["type"] for e in events] == ["detection.started", "detection.updated"]
     objects = [{"class": "person", "confidence": 0.5, "bbox": [1, 2, 30, 40]}]
     assert [e["data"] for e in events] == [{"objects": objects, "stream_name": "cam1"}] * 2
+    bus.close()
+
+
+def test_detection_event_subscriber_sees_the_annotated_frame(test_db_path):
+    """The notifier fetches snapshot.jpg as soon as the event arrives."""
+    torch = pytest.importorskip("torch")
+    from ultralytics.engine.results import Results
+
+    from spectrax.detection.detector import RTSPObjectDetector
+
+    detector = RTSPObjectDetector("rtsp://u:p@host:8554/video/cam1")
+    detector.tracker = None
+    frame = np.zeros((48, 64, 3), dtype=np.uint8)
+    detector.latest_frame = frame  # the frame before the detection
+    seen = []
+
+    class Bus(EventBus):
+        def publish(self, type, stream_id, data):
+            seen.append((detector.latest_frame.copy(), detector.detections))
+            return super().publish(type, stream_id, data)
+
+    detector.event_bus = bus = Bus(test_db_path)
+    boxes = torch.tensor([[1.0, 2.0, 30.0, 40.0, 0.5, 0.0]])
+    results = [Results(frame, path="", names={0: "person"}, boxes=boxes)]
+    annotated, detections = detector._process_results(frame, results)
+
+    ((seen_frame, seen_detections),) = seen
+    assert annotated.any()  # the box was drawn
+    assert np.array_equal(seen_frame, annotated)
+    assert seen_detections == detections
+    assert [d["class"] for d in detections] == ["person"]
+    bus.close()
+
+
+# --- shutdown -------------------------------------------------------------
+
+
+class _RefusedCapture:
+    """cv2.VideoCapture for a stream nobody serves."""
+
+    def __init__(self, *_args):
+        pass
+
+    def set(self, *_args):
+        pass
+
+    def isOpened(self):
+        return False
+
+    def release(self):
+        pass
+
+
+class _LiveCapture(_RefusedCapture):
+    """A camera sending frames at about 50 FPS."""
+
+    def isOpened(self):
+        return True
+
+    def read(self):
+        time.sleep(0.02)
+        return True, np.zeros((48, 64, 3), dtype=np.uint8)
+
+
+def _wait_for(condition):
+    deadline = time.monotonic() + 5
+    while not condition():
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+
+
+def _start_manager(monkeypatch, capture, recorder=None, bus=None):
+    from spectrax.detection import detector as detector_module
+    from spectrax.detection.config import DetectorConfig
+
+    monkeypatch.setattr(detector_module.cv2, "VideoCapture", capture)
+    monkeypatch.setattr(detector_module, "YOLO", lambda _path: lambda *_a, **_k: [])
+    # The stub model returns no results; the test triggers detections itself.
+    monkeypatch.setattr(
+        detector_module.RTSPObjectDetector, "_process_results", lambda self, frame, _r: (frame, [])
+    )
+    manager = detector_module.DetectorManager(recording_manager=recorder, event_bus=bus)
+    config = DetectorConfig(reconnect_interval=30, resolution=None)
+    return manager, manager.get_detector(manager.add_detector("rtsp://u:p@host/cam1", config))
+
+
+def test_detector_waiting_to_reconnect_stops_at_once(monkeypatch, caplog):
+    caplog.set_level("INFO")
+    manager, detector = _start_manager(monkeypatch, _RefusedCapture)
+    _wait_for(lambda: "Reconnecting in" in caplog.text)
+    manager.begin_stop()
+    detector.capture_thread.join(timeout=1.0)
+    assert not detector.capture_thread.is_alive()
+    manager.stop_all()
+    assert "did not terminate" not in caplog.text
+
+
+def test_connection_failure_is_not_reported_while_stopping(monkeypatch, caplog):
+    from spectrax.detection import detector as detector_module
+
+    monkeypatch.setattr(detector_module.cv2, "VideoCapture", _RefusedCapture)
+    detector = detector_module.RTSPObjectDetector("rtsp://u:p@host/cam1")
+    assert detector._connect_to_stream() is False
+    assert caplog.text.count("Failed to connect") == 1
+    detector.begin_stop()
+    assert detector._connect_to_stream() is False
+    assert caplog.text.count("Failed to connect") == 1
+
+
+def test_stopping_saves_the_clip_in_progress_and_does_the_work_once(
+    test_recordings_dir, monkeypatch, caplog
+):
+    caplog.set_level("INFO")
+    recorder = RecordingManager(recordings_dir=test_recordings_dir, codec="mp4v")
+    bus = EventBus(recorder.get_database_path())
+    recorder.event_bus = bus
+    recorder.start()
+    manager, detector = _start_manager(monkeypatch, _LiveCapture, recorder, bus)
+    _wait_for(lambda: detector._online)
+    objects = [{"class": "person", "confidence": 0.9}]
+    recorder.handle_detection(
+        detector.detector_id, objects, 0.9, np.zeros((48, 64, 3), dtype=np.uint8)
+    )
+    (clip,) = recorder.active_recordings.values()
+    _wait_for(lambda: clip["frame_count"] >= 10)
+
+    started = time.monotonic()
+    manager.begin_stop()
+    manager.stop_all()
+    recorder.stop()  # the lifespan stops it too
+    manager.stop_all()  # and so does DetectorManager.__del__
+    assert time.monotonic() - started < 1.9  # no join timed out (each is 2 s)
+    assert not recorder.cleanup_thread.is_alive()
+
+    assert caplog.text.count("Stopping recording manager") == 1
+    assert caplog.text.count("All detectors stopped") == 1
+    (event,) = bus.query(type="recording.completed")
+    with sqlite3.connect(recorder.get_database_path()) as conn:
+        ((db_id, path),) = conn.execute("SELECT id, file_path FROM recordings").fetchall()
+    assert event["data"]["recording_id"] == db_id
+    monkeypatch.undo()  # the real VideoCapture, to read the file
+    capture = cv2.VideoCapture(path)
+    assert capture.get(cv2.CAP_PROP_FRAME_COUNT) == clip["frame_count"]
+    capture.release()
     bus.close()

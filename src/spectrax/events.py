@@ -63,6 +63,7 @@ class EventBus:
         self._queue_size = queue_size
         self._lock = threading.Lock()
         self._subs: dict[asyncio.Queue, asyncio.AbstractEventLoop] = {}
+        self._ending = False
         self._detection_state: dict[str, tuple[float, float]] = {}  # last_seen, last_emit
         self._clock = time.monotonic
         # Own connection on the recordings DB; WAL lets it write alongside the recorder.
@@ -152,9 +153,18 @@ class EventBus:
 
     def subscribe(self) -> asyncio.Queue:
         queue: asyncio.Queue = asyncio.Queue(maxsize=self._queue_size)
+        if self._ending:
+            queue.put_nowait(None)
+            return queue
         with self._lock:
             self._subs[queue] = asyncio.get_running_loop()
         return queue
+
+    def end_streams(self) -> None:
+        """End every SSE stream, open or new; clients catch up with ``Last-Event-ID``."""
+        self._ending = True
+        for queue in list(self._subs):
+            self._end(queue)
 
     def unsubscribe(self, queue: asyncio.Queue) -> None:
         with self._lock:
@@ -167,10 +177,14 @@ class EventBus:
             queue.put_nowait(event)
         except asyncio.QueueFull:
             logger.warning("Dropping slow event subscriber (%d events queued)", queue.qsize())
-            self.unsubscribe(queue)
+            self._end(queue)
+
+    def _end(self, queue: asyncio.Queue) -> None:
+        self.unsubscribe(queue)
+        if queue.full():
             while not queue.empty():
                 queue.get_nowait()
-            queue.put_nowait(None)
+        queue.put_nowait(None)
 
 
 def _sse(event: dict[str, Any]) -> str:
@@ -206,7 +220,7 @@ async def sse_stream(
                     return
                 yield ": keepalive\n\n"
                 continue
-            if event is None:  # dropped as a slow consumer
+            if event is None:  # dropped as a slow consumer, or shutting down
                 return
             if last is not None and int(event["id"]) <= last:
                 continue

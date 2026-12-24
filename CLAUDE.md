@@ -54,7 +54,7 @@ surveillance serve                    # temporary alias for spectrax
 ```
 
 The CLI is Typer (`src/spectrax/cli.py`; prompts live in `interactive.py`): `serve`,
-`setup`, `doctor`, `reset`, `admin`, `apikey`, `credentials`. Deprecated aliases: `config`, `start`, `quick`.
+`setup`, `notifier setup`, `doctor`, `reset`, `admin`, `apikey`, `credentials`. Deprecated aliases: `config`, `start`, `quick`.
 Removed: `run`, `detect`.
 
 ## Testing
@@ -122,6 +122,8 @@ Never commit directly to `main`.
   their backend on every call; do not cache values. The exception is the viewer password,
   which detectors hold in their URL until a restart. `set_admin_password` also rotates the
   session signing key. Stream passwords cannot contain `:` (MediaMTX rejects them).
+- **Telegram alerts** run as a child process (`notifier.py`) only if `state_dir()/notifier.env`
+  exists. Use a scratch `SPECTRAX_STATE_DIR` for manual runs, or real alerts are sent.
 - **Path helpers** for config/models/TLS live in `spectrax.paths` — do not
   reintroduce `Path(__file__).parent.parent / "config"`.
 - **`/api/v1` is the module contract** (`routes/v1.py`, models in `api/models.py`).

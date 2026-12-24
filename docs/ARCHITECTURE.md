@@ -64,11 +64,12 @@ spectrax serve --config config/spectrax.yml
 ```
 
 - **Main process:** uvicorn + FastAPI.
-- **Lifespan startup:** secrets/settings → optional MediaMTX child → recording DB → detectors.
+- **Lifespan startup:** secrets/settings → optional MediaMTX child → recording DB → detectors →
+  optional `spectrax-notifier` child.
   uvicorn accepts requests only after startup returns, so MediaMTX's auth callback is
   unreachable while detectors make their first RTSP attempt; that attempt is denied and the
   capture loop retries every `detection.stream.reconnect_interval` seconds.
-- **Lifespan shutdown:** stop detectors → close DB → terminate MediaMTX.
+- **Lifespan shutdown:** stop the notifier → stop detectors → close DB → terminate MediaMTX.
 - No daemon-thread API server; no `os._exit` watchdog.
 
 ### Production Linux (`mediamtx.managed: false`)
@@ -95,6 +96,7 @@ See `deploy/README.md`.
 | `detection/` | YOLO + supervision pipeline |
 | `recording/` | SQLite + clip buffering |
 | `mediamtx/` | Subprocess control |
+| `notifier.py` | Telegram setup, `spectrax-notifier` child process |
 | `routes/*` | HTTP surface (no module-level setters) |
 
 ## Dependency injection

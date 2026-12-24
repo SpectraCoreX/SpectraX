@@ -12,6 +12,8 @@ event-based recording, and an authenticated FastAPI dashboard/API.
 - **Detection** — [Ultralytics YOLOv8](https://github.com/ultralytics/ultralytics) +
   [Roboflow supervision](https://github.com/roboflow/supervision) (ByteTrack, annotators)
 - **Recording** — Event clips with pre/post buffers, SQLite metadata, browser-playable `avc1`
+- **Alerts** — Telegram messages with a picture, through
+  [spectrax-notifier](https://github.com/SpectraCoreX/spectrax-notifier)
 - **API + dashboard** — Session cookie (browser) or bearer API keys (machines)
 - **Deploy targets** — macOS and Linux (including headless via file secrets)
 
@@ -23,6 +25,8 @@ event-based recording, and an authenticated FastAPI dashboard/API.
 
 ## Quick start
 
+Prefer to have an AI agent do it? See [Instructions for AI agents](#instructions-for-ai-agents).
+
 ### 1. Install (once)
 
 ```bash
@@ -31,8 +35,8 @@ brew install mediamtx      # Linux: use the MediaMTX releases page
 git clone https://github.com/SpectraCoreX/SpectraX.git
 cd SpectraX
 python3.12 -m venv venv
-source venv/bin/activate   # Windows: .\venv\Scripts\activate
-pip install -e ".[cv,dev]"
+source venv/bin/activate
+pip install -e ".[cv,notifier]"
 ```
 
 ### 2. Start
@@ -42,7 +46,8 @@ source venv/bin/activate   # in every new terminal
 spectrax
 ```
 
-The first run asks three questions, then starts:
+This one command starts everything: cameras, detection, recording, the dashboard and, once
+you have set them up in step 5, the Telegram alerts. The first run asks three questions:
 
 | Question | Answer |
 |----------|--------|
@@ -51,7 +56,8 @@ The first run asks three questions, then starts:
 | Allow other devices on your network? | **Yes** if a camera is a phone or another device. **No** keeps everything on this computer |
 
 Later runs start right away. The first start also downloads the YOLO model set in
-`detection.model`. Press Ctrl+C to stop; shutdown takes about 10 seconds.
+`detection.model`. Press Ctrl+C to stop
+everything.
 
 > With network access on, the dashboard is served to your network over plain HTTP. Use it
 > only on a network you trust.
@@ -88,6 +94,59 @@ ffmpeg -re -stream_loop -1 -i some-video.mp4 -an -c:v libx264 -pix_fmt yuv420p \
 Open `http://127.0.0.1:8080` and sign in with the dashboard password. The port is
 `detection.port` in the config. Clips are saved in `~/video-feed-recordings`.
 
+### 5. Get Telegram alerts
+
+```bash
+spectrax notifier setup
+```
+
+It shows how to create a Telegram bot, then asks for its token, finds your chat and asks
+whether to include pictures, which are uploaded to Telegram. Restart SpectraX afterwards.
+From then on the alerts start and stop with it.
+
+## Instructions for AI agents
+
+To have an AI coding agent install SpectraX, give it this repository's address and ask it to
+follow this section.
+
+Agent, follow these steps in order. Stop and tell the user if a check fails.
+
+1. Check the requirements: `git`, `openssl`, Python 3.11 or 3.12, and `mediamtx` on `PATH`. On
+   macOS, install MediaMTX with `brew install mediamtx`. On Linux, use its
+   [releases page](https://github.com/bluenviron/mediamtx/releases). Ask before you install
+   anything system-wide.
+2. Install. The download is large, because it includes PyTorch:
+   ```bash
+   git clone https://github.com/SpectraCoreX/SpectraX.git
+   cd SpectraX
+   python3.12 -m venv venv
+   venv/bin/pip install -e ".[cv,notifier]"
+   ```
+   Check: `venv/bin/spectrax --help` works and `venv/bin/spectrax-notifier` exists.
+3. Ask the user to run these in their own terminal, in the SpectraX folder. You cannot run
+   them: they need a terminal and ask for secrets. The second one is only for Telegram alerts.
+   ```bash
+   venv/bin/spectrax setup
+   venv/bin/spectrax notifier setup
+   ```
+4. Run `venv/bin/spectrax doctor`. Check: it exits with code 0 and its output contains
+   `Admin password is set` and, if the user wanted alerts, `Telegram alerts: on`.
+5. Ask the user to start `venv/bin/spectrax` in their own terminal and keep it open. The first
+   start downloads a detection model. Check: `curl -s -o /dev/null -w '%{http_code}'
+   http://127.0.0.1:8080/login/` prints `200`.
+6. Help the user connect a camera with [step 3 of the quick start](#3-connect-a-camera). They
+   run `venv/bin/spectrax credentials show-stream` themselves, because it shows passwords.
+
+Rules:
+
+- Never ask the user to paste a password, bot token or API key into the chat.
+- Never print or commit files from the state folder (`~/Library/Application Support/spectrax`
+  on macOS, `~/.local/share/spectrax` on Linux). They hold secrets.
+- Change settings with `spectrax setup` or `config/spectrax.yml`. Never put a secret in that file.
+- Do not run `spectrax reset`. It deletes every password and API key.
+- Do not stop a running SpectraX without asking. It may be recording.
+- Do not set `PYTHONPATH`, and do not edit `src/spectrax/web/`, which is generated.
+
 ## Change settings and passwords
 
 | To change | Run | Takes effect |
@@ -96,11 +155,13 @@ Open `http://127.0.0.1:8080` and sign in with the dashboard password. The port i
 | Dashboard password | `spectrax credentials edit` | At once. Every browser has to sign in again |
 | Camera password | `spectrax credentials edit` | On the next connection. Update it in the camera app |
 | Viewer password (VLC, HLS) | `spectrax credentials edit` | At once for viewers. Restart SpectraX so its detector uses it |
+| Telegram bot, chat, pictures | `spectrax notifier setup` | After a restart |
 | Everything else | Edit `config/spectrax.yml` | After a restart |
 
 Passwords are typed at hidden prompts and stored in the macOS Keychain, or in a private
 file on Linux, never in the config. `spectrax credentials edit` can also generate a random
-camera or viewer password. `spectrax reset` wipes every password and API key.
+camera or viewer password. `spectrax reset` wipes every password, API key
+and the Telegram setup.
 
 ## Troubleshooting
 
@@ -112,6 +173,8 @@ Start with `spectrax doctor`. It checks the installation and shows the config fi
 | Camera reports an authentication error | Use the `publisher` login, not the dashboard password. A wrong camera name in the URL gives the same error. Compare all three with `spectrax credentials show-stream` and the URL printed at startup |
 | Camera edit in `config/spectrax.yml` has no effect | The saved `setup.yml` overrides it. Run `spectrax setup` again |
 | Login returns 503 | No dashboard password is set. Run `spectrax setup` |
+| No Telegram alerts | `spectrax doctor` shows whether they are on. If they are, look for `Telegram` in the server log |
+| Every alert arrives twice | A second `spectrax-notifier` is running. SpectraX starts its own, so stop the other one |
 | Detection is slow | Set `detection.model` to `yolov8n.pt`, the fastest model |
 
 The server log has a `MediaMTX auth denied` line for each refused login, and `camera=unknown` in it means the camera name is wrong.
@@ -120,6 +183,7 @@ The server log has a `MediaMTX auth denied` line for each refused login, and `ca
 
 | Command | Use |
 |---------|-----|
+| `pip install -e ".[cv,notifier]"` | Everything a user needs, with Telegram alerts |
 | `pip install -e ".[cv,dev]"` | Full stack (torch, OpenCV, YOLO) + tests |
 | `pip install -e ".[web-test,dev]"` | API/auth tests only (no torch) — used by CI |
 | `pip install -e ".[cv]"` | Runtime without dev tools |
@@ -171,8 +235,9 @@ spectrax serve                                # start, never ask (for services)
 spectrax serve --config my.yml                # use only this config file
 spectrax serve --no-mediamtx                  # external MediaMTX unit
 spectrax doctor
+spectrax notifier setup                       # connect Telegram alerts
 spectrax admin set-password
-spectrax apikey create --name notifier --scope read
+spectrax apikey create --name my-script --scope read
 spectrax apikey list
 spectrax apikey revoke <id>
 spectrax credentials show-stream

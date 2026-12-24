@@ -72,6 +72,8 @@ jobs:
             src/spectrax/interactive.py \
             tests/test_setup_cli.py \
             src/spectrax/runtime.py \
+            src/spectrax/notifier.py \
+            tests/test_notifier.py \
             src/spectrax/mediamtx/process.py
 
       - name: Pytest (API / unit, no torch, no MediaMTX)
@@ -93,4 +95,5 @@ jobs:
             tests/test_api_settings.py \
             tests/test_mediamtx_auth.py \
             tests/test_setup_cli.py \
+            tests/test_notifier.py \
             -m "not slow and not requires_mediamtx"

@@ -10,6 +10,13 @@ from typing import Generator, Optional
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def isolated_state(tmp_path_factory, monkeypatch):
+    """Keep every test away from the real state dir and OS keychain."""
+    monkeypatch.setenv("SPECTRAX_STATE_DIR", str(tmp_path_factory.mktemp("state")))
+    monkeypatch.setenv("SPECTRAX_SECRETS_BACKEND", "file")
+
+
 @pytest.fixture
 def temp_dir():
     """Create a temporary directory for test files."""

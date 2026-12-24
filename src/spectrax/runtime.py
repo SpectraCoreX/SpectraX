@@ -12,6 +12,7 @@ import subprocess
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable, List, Optional
+from urllib.parse import quote
 
 from fastapi import FastAPI
 
@@ -29,7 +30,7 @@ def build_viewer_rtsp_urls(settings: SpectraXSettings, creds: dict) -> List[str]
     host = loopback_host(settings.network.bind)
     use_tls = settings.security.use_tls
     user = creds["read_user"]
-    password = creds["read_pass"]
+    password = quote(creds["read_pass"], safe="")  # user-chosen: may contain @ / % #
     urls: List[str] = []
     for path in settings.cameras:
         if use_tls:

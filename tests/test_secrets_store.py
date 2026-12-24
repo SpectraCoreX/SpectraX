@@ -76,3 +76,12 @@ def test_migrate_to_file(tmp_path: Path):
     n = migrate_keyring_labels_to_file(src, dst)
     assert n == 2
     assert dst.get("publisher") == "p"
+
+
+def test_file_store_sees_and_keeps_writes_from_another_process(tmp_path: Path):
+    path = tmp_path / "secrets.yml"
+    server, cli = FileSecretsStore(path), FileSecretsStore(path)
+    cli.set("viewer", "new")
+    assert server.get("viewer") == "new"
+    server.set("session_signing_key", "k")  # must not write back a stale copy
+    assert FileSecretsStore(path).get("viewer") == "new"

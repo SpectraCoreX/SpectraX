@@ -59,16 +59,17 @@ class MemorySecretsStore:
 
 
 class FileSecretsStore:
-    """YAML file secrets store. File must be mode 0600 (fail closed if wider)."""
+    """YAML file secrets store. File must be mode 0600 (fail closed if wider).
+
+    Every call reads the file, so a running server sees passwords changed by the
+    CLI and never writes an old copy back over them.
+    ponytail: no lock; two writes in the same instant can lose one, add flock if it matters.
+    """
 
     def __init__(self, path: Path) -> None:
         self.path = Path(path)
-        if self.path.exists():
-            self._assert_mode()
-            self._data = self._read()
-        else:
-            self._data = {}
-            self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._read()  # fail early on a wrong mode or unreadable file
 
     def _assert_mode(self) -> None:
         mode = stat.S_IMODE(self.path.stat().st_mode)
@@ -79,32 +80,34 @@ class FileSecretsStore:
             )
 
     def _read(self) -> Dict[str, str]:
+        if not self.path.exists():
+            return {}
+        self._assert_mode()
         with open(self.path, encoding="utf-8") as f:
             raw = yaml.safe_load(f) or {}
         if not isinstance(raw, dict):
             return {}
         return {str(k): str(v) for k, v in raw.items() if v is not None}
 
-    def _write(self) -> None:
+    def _write(self, data: Dict[str, str]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(self.path.suffix + ".tmp")
         with open(tmp, "w", encoding="utf-8") as f:
-            yaml.safe_dump(self._data, f, default_flow_style=False)
+            yaml.safe_dump(data, f, default_flow_style=False)
         os.chmod(tmp, 0o600)
         tmp.replace(self.path)
         os.chmod(self.path, 0o600)
 
     def get(self, label: str) -> Optional[str]:
-        return self._data.get(label)
+        return self._read().get(label)
 
     def set(self, label: str, value: str) -> None:
-        self._data[label] = value
-        self._write()
+        self._write({**self._read(), label: value})
 
     def delete(self, label: str) -> None:
-        if label in self._data:
-            del self._data[label]
-            self._write()
+        data = self._read()
+        if label in data:
+            self._write({k: v for k, v in data.items() if k != label})
 
 
 class KeyringSecretsStore:

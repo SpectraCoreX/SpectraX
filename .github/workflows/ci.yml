@@ -65,6 +65,8 @@ jobs:
             tests/test_package_layout.py \
             tests/conftest.py \
             src/spectrax/cli.py \
+            src/spectrax/interactive.py \
+            tests/test_setup_cli.py \
             src/spectrax/runtime.py \
             src/spectrax/mediamtx/process.py
 
@@ -84,4 +86,5 @@ jobs:
             tests/test_events.py \
             tests/test_api_events.py \
             tests/test_mediamtx_auth.py \
+            tests/test_setup_cli.py \
             -m "not slow and not requires_mediamtx"

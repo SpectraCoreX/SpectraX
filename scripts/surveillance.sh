@@ -46,7 +46,7 @@ case "$1" in
         echo "📋 Starting SpectraX (serve)..."
         cd "$PROJECT_ROOT"
         shift || true
-        "${CLI[@]}" serve --config "$PROJECT_ROOT/config/spectrax.yml" "$@"
+        "${CLI[@]}" serve "$@"
         ;;
     doctor)
         cd "$PROJECT_ROOT"
@@ -65,15 +65,15 @@ case "$1" in
     *)
         echo "Usage: ./scripts/surveillance.sh [serve|config|quick|doctor|custom|dashboard]"
         echo ""
-        echo "  serve     - Start SpectraX from config/spectrax.yml (preferred)"
+        echo "  serve     - Start SpectraX without questions"
         echo "  config    - Alias for serve"
         echo "  quick     - Deprecated quick start"
         echo "  doctor    - Environment checks"
         echo "  custom    - serve with extra flags"
         echo "  dashboard - Standalone HTML (orphaned until Phase 4)"
         echo ""
-        echo "Default: serve"
+        echo "Default: set up if needed, then serve"
         cd "$PROJECT_ROOT"
-        "${CLI[@]}" serve --config "$PROJECT_ROOT/config/spectrax.yml"
+        "${CLI[@]}"
         ;;
 esac

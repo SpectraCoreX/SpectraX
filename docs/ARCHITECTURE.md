@@ -35,7 +35,8 @@ SpectraX/
 ├── config/spectrax.yml         # example config (no secrets)
 ├── models/                     # YOLO weights (gitignored *.pt)
 ├── src/spectrax/
-│   ├── cli.py                  # Typer: serve, doctor, admin, apikey, reset, credentials
+│   ├── cli.py                  # Typer: serve, setup, doctor, admin, apikey, reset, credentials
+│   ├── interactive.py          # prompts: first-run setup, credentials edit
 │   ├── app.py                  # create_app() factory
 │   ├── runtime.py              # production lifespan (MediaMTX + detection stack)
 │   ├── config.py               # SpectraXSettings (pydantic-settings) + MediaMTX YAML helpers
@@ -121,7 +122,7 @@ Tests use `create_app(...)` / `tests.conftest.create_test_app` without MediaMTX 
 
 ## Configuration
 
-- **File:** `config/spectrax.yml` → `SpectraXSettings`.
+- **Files:** `config/spectrax.yml`, then `state_dir()/setup.yml` (from `spectrax setup`) → `SpectraXSettings`. `--config` replaces both.
 - **Env:** `SPECTRAX_` + nested `__` (e.g. `SPECTRAX_NETWORK__BIND=0.0.0.0`).
 - **Secrets never in YAML** — `SecretsStore` only.
 - Class filters: `null` or `[]` → “all” (`list[str] | None`).

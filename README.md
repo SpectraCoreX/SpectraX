@@ -23,37 +23,96 @@ event-based recording, and an authenticated FastAPI dashboard/API.
 
 ## Quick start
 
+### 1. Install (once)
+
 ```bash
+brew install mediamtx      # Linux: use the MediaMTX releases page
+
 git clone https://github.com/SpectraCoreX/SpectraX.git
 cd SpectraX
-
 python3.12 -m venv venv
 source venv/bin/activate   # Windows: .\venv\Scripts\activate
-
-# Full runtime (detection + recording)
 pip install -e ".[cv,dev]"
-
-# Edit cameras and options
-# config/spectrax.yml
-
-# Set dashboard admin password (fail-closed until this is done)
-spectrax admin set-password
-
-# Optional health check
-spectrax doctor
-
-# Start (API is the main process; lifespan owns MediaMTX + detectors by default)
-spectrax serve --config config/spectrax.yml
-# or: ./scripts/surveillance.sh serve
 ```
 
-Open the dashboard: `http://127.0.0.1:8080/login` (port from `detection.port` in config).
-
-**Stream passwords** (MediaMTX publisher/viewer) are in the OS keychain / secrets store:
+### 2. Start
 
 ```bash
-spectrax credentials show-stream   # TTY only
+source venv/bin/activate   # in every new terminal
+spectrax
 ```
+
+The first run asks three questions, then starts:
+
+| Question | Answer |
+|----------|--------|
+| Dashboard password | At least 8 characters. You sign in to the dashboard with it |
+| Camera names | For example `iphone, front-door`. A plain `iphone` becomes `video/iphone` |
+| Allow other devices on your network? | **Yes** if a camera is a phone or another device. **No** keeps everything on this computer |
+
+Later runs start right away. The first start also downloads the YOLO model set in
+`detection.model`. Press Ctrl+C to stop; shutdown takes about 10 seconds.
+
+> With network access on, the dashboard is served to your network over plain HTTP. Use it
+> only on a network you trust.
+
+### 3. Connect a camera
+
+Show the camera login in a second terminal:
+
+```bash
+spectrax credentials show-stream
+```
+
+In an RTSP publishing app on the phone or camera, enter:
+
+| Field | Value |
+|-------|-------|
+| URL | `rtsps://<computer-ip>:8322/video/iphone` (startup prints the URL for each camera) |
+| User | `publisher` |
+| Password | The publisher password from `show-stream` |
+
+This is not the dashboard password: SpectraX generates a separate one for cameras. To choose
+your own, run `spectrax credentials edit`. The app must accept a self-signed certificate.
+
+No camera at hand? Publish a video file instead:
+
+```bash
+ffmpeg -re -stream_loop -1 -i some-video.mp4 -an -c:v libx264 -pix_fmt yuv420p \
+  -f rtsp -rtsp_transport tcp \
+  "rtsps://publisher:<publisher-password>@127.0.0.1:8322/video/iphone"
+```
+
+### 4. Watch
+
+Open `http://127.0.0.1:8080/login` and sign in with the dashboard password. The port is
+`detection.port` in the config. Clips are saved in `~/video-feed-recordings`.
+
+## Change settings and passwords
+
+| To change | Run | Takes effect |
+|-----------|-----|--------------|
+| Cameras, network access | `spectrax setup` | After a restart |
+| Dashboard password | `spectrax credentials edit` | At once. Every browser has to sign in again |
+| Camera password | `spectrax credentials edit` | On the next connection. Update it in the camera app |
+| Viewer password (VLC, HLS) | `spectrax credentials edit` | At once for viewers. Restart SpectraX so its detector uses it |
+| Everything else | Edit `config/spectrax.yml` | After a restart |
+
+Passwords are typed at hidden prompts and stored in the macOS Keychain, or in a private
+file on Linux, never in the config. `spectrax credentials edit` can also generate a random
+camera or viewer password. `spectrax reset` wipes every password and API key.
+
+## Troubleshooting
+
+Start with `spectrax doctor`. It checks the installation and shows the config files in use.
+
+| Problem | Check |
+|---------|-------|
+| Phone cannot connect | Run `spectrax setup` and allow other devices, then restart. Check the computer's firewall |
+| Camera reports an authentication error | Use the `publisher` login, not the dashboard password. A wrong camera name in the URL gives the same error. Compare all three with `spectrax credentials show-stream` and the URL printed at startup |
+| Camera edit in `config/spectrax.yml` has no effect | `spectrax setup` answers override it. Run `spectrax setup` again |
+| Login returns 503 | No dashboard password is set. Run `spectrax setup` |
+| Detection is slow | Set `detection.model` to `yolov8n.pt`, the fastest model |
 
 ## Install options
 
@@ -67,7 +126,10 @@ Lockfiles: `requirements.lock.txt` (full), `requirements-web-test.lock.txt` (sli
 
 ## Configuration
 
-Single file: **`config/spectrax.yml`** (no secrets in YAML).
+Main file: **`config/spectrax.yml`** (no secrets in YAML). `spectrax setup` leaves it
+unchanged and saves cameras and `network.bind` to `setup.yml` in the state directory. Those
+two settings then override the main file, unless you pass `--config`. `spectrax` and
+`spectrax doctor` print the files in use.
 
 ```yaml
 cameras:
@@ -101,7 +163,10 @@ See [Configuration Guide](docs/CONFIGURATION_GUIDE.md).
 ## CLI
 
 ```bash
-spectrax serve --config config/spectrax.yml   # preferred
+spectrax                                      # set up if needed, then start
+spectrax setup                                # answer the setup questions again
+spectrax serve                                # start, never ask (for services)
+spectrax serve --config my.yml                # use only this config file
 spectrax serve --no-mediamtx                  # external MediaMTX unit
 spectrax doctor
 spectrax admin set-password
@@ -109,6 +174,7 @@ spectrax apikey create --name notifier --scope read
 spectrax apikey list
 spectrax apikey revoke <id>
 spectrax credentials show-stream
+spectrax credentials edit                     # change one password
 spectrax reset                                # wipe all secrets
 ```
 
@@ -237,7 +303,8 @@ pip install -e ".[web-test,dev]"
 pytest tests/test_api_characterization.py tests/test_api_v1.py \
   tests/test_openapi_contract.py tests/test_auth.py \
   tests/test_config_model.py tests/test_secrets_store.py \
-  tests/test_app_factory.py tests/test_runtime.py tests/test_package_layout.py
+  tests/test_app_factory.py tests/test_runtime.py tests/test_package_layout.py \
+  tests/test_setup_cli.py
 ```
 
 CI runs that suite on Ubuntu × Python 3.11/3.12 (no torch).

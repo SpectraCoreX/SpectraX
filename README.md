@@ -109,10 +109,12 @@ Start with `spectrax doctor`. It checks the installation and shows the config fi
 | Problem | Check |
 |---------|-------|
 | Phone cannot connect | Run `spectrax setup` and allow other devices, then restart. Check the computer's firewall |
-| Camera reports an authentication error | Use the `publisher` login, not the dashboard password. A wrong camera name in the URL gives the same error. Compare all three with `spectrax credentials show-stream` and the URL printed at startup. The server log has a `MediaMTX auth denied` line for each refused login, and `camera=unknown` in it means the camera name is wrong |
+| Camera reports an authentication error | Use the `publisher` login, not the dashboard password. A wrong camera name in the URL gives the same error. Compare all three with `spectrax credentials show-stream` and the URL printed at startup |
 | Camera edit in `config/spectrax.yml` has no effect | `spectrax setup` answers override it. Run `spectrax setup` again |
 | Login returns 503 | No dashboard password is set. Run `spectrax setup` |
 | Detection is slow | Set `detection.model` to `yolov8n.pt`, the fastest model |
+
+The server log has a `MediaMTX auth denied` line for each refused login, and `camera=unknown` in it means the camera name is wrong.
 
 ## Install options
 

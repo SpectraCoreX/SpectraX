@@ -8,6 +8,7 @@ Removed: run, detect (use serve).
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import sys
@@ -148,6 +149,10 @@ def serve(
     print_urls(display_host, list(settings.cameras), creds, rtsps=settings.security.use_tls)
     typer.secho("Press Ctrl+C to stop.\n", fg=typer.colors.BRIGHT_BLACK)
 
+    # Same format as the detector and recorder, whose own basicConfig is then a no-op.
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+    )
     uvicorn.run(
         application,
         host=bind,

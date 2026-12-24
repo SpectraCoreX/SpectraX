@@ -217,7 +217,7 @@ or `/api/v1` in this phase.
 | `/paths` removal | Delete unauthenticated side-server. Standalone `ui/dashboard.html` discovery is **unsupported** until same-origin dashboard (Phase 4). Do **not** treat `GET /api/streams` as a drop-in. |
 | Bind default | `127.0.0.1`; explicit `0.0.0.0` only after auth lands. |
 | CI bootstrap | Ubuntu + Python 3.11/3.12 required; macOS matrix deferred. Ruff scoped to new/touched paths. |
-| Stream password reveal | After CLI redaction, `surveillance credentials show-stream` (TTY-only) prints publisher/viewer secrets once. |
+| Stream password reveal | After CLI redaction, `spectrax credentials show-stream` (TTY-only) prints publisher/viewer secrets once. |
 
 #### PR DAG
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 import pytest
@@ -70,6 +71,33 @@ def test_bare_without_tty_serves_and_never_prompts(served, store):
     assert "password (" not in result.output
     assert creds.get_admin_password_hash(store) is None
     assert not setup_overlay_path().exists()
+
+
+def test_serve_logs_denied_logins_with_detection_and_recording_off(
+    served, base_config, tmp_path, monkeypatch
+):
+    with base_config.open("a") as f:
+        f.write(f"recording: {{enabled: false, recordings_dir: '{tmp_path}'}}\n")
+    monkeypatch.setenv("SPECTRAX_DETECTION__ENABLED", "false")
+    # A fresh process: no root handlers (pytest installs its own), level WARNING.
+    root = logging.getLogger()
+    level = root.level
+    monkeypatch.setattr(root, "handlers", [])
+    root.setLevel(logging.WARNING)
+
+    def deny_one_login(app, **kw):
+        with TestClient(app, client=("127.0.0.1", 50000)) as client:
+            body = {"user": "viewer", "password": "nope", "action": "read", "path": "typo"}
+            assert client.post("/internal/mediamtx-auth", json=body).status_code == 401
+
+    monkeypatch.setattr("uvicorn.run", deny_one_login)
+    try:
+        result = run("serve")
+    finally:
+        root.setLevel(level)
+    assert result.exit_code == 0, result.output
+    assert result.output.count("MediaMTX auth denied") == 1
+    assert " - spectrax.mediamtx_auth - INFO - MediaMTX auth denied: " in result.output
 
 
 def test_bare_first_run_asks_then_serves(served, store, tty):

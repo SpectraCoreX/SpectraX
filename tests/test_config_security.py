@@ -48,6 +48,25 @@ def test_print_urls_redacts_passwords():
     assert "creds['publish_pass']" not in src
     assert "creds['read_pass']" not in src
 
+
+@pytest.mark.parametrize(
+    "tls, shown, hidden",
+    [
+        (True, "rtsps://192.0.2.5:8322/video/cam", "rtsp://"),
+        (False, "rtsp://192.0.2.5:8554/video/cam", "rtsps://"),
+    ],
+)
+def test_print_urls_shows_only_the_active_rtsp_scheme(capsys, tls, shown, hidden):
+    creds = {"publish_user": "publisher", "read_user": "viewer"}
+    print_urls("192.0.2.5", ["video/cam"], creds, rtsps=tls)
+    out = capsys.readouterr().out
+    assert out.count(f"URL: {shown}\n") == 2  # publishing and viewing
+    assert hidden not in out
+    assert ("RTSPS" in out) is tls
+    assert "spectrax credentials show-stream" in out
+    assert "surveillance" not in out
+
+
 def _cfg(bind="127.0.0.1", **kw):
     return create_config(bind, ["video/cam"], 8080, **kw)
 

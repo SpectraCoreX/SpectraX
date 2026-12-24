@@ -214,7 +214,7 @@ class EditableRecording(BaseModel):
 
 
 class EditableSettings(BaseModel):
-    cameras: list[str]  # "***" stands for a hand-written entry that may hold credentials
+    cameras: list[str]  # "***" stands for an entry that is not a plain camera name
     detection: EditableDetection
     recording: EditableRecording
 
@@ -226,6 +226,7 @@ class SettingsState(BaseModel):
     locked: dict[str, Literal["env", "config_file"]]  # "detection.confidence" -> what sets it
     restart_required: bool  # the saved settings differ from the running ones
     detection_models: list[str]
+    detection_models_on_disk: list[str]  # any other one is downloaded at the next start
 
 
 def _drop_defaults(schema: dict[str, Any]) -> None:

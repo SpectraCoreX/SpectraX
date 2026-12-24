@@ -28,6 +28,7 @@ from spectrax.api.deps import (
 )
 from spectrax.api.errors import V1_PREFIX, ErrorResponse
 from spectrax.auth_gate import AuthPrincipal, require_read
+from spectrax.config import mask_camera
 from spectrax.events import EventType, sse_stream
 from spectrax.routes import auth, files, recordings, settings, statistics, video
 
@@ -254,7 +255,7 @@ async def system_status(manager: Any = Depends(get_detector_manager)):
 
 @router.get("/system/config", response_model=models.RedactedConfig, tags=["system"])
 async def system_config(config: Any = Depends(get_settings)):
-    return config
+    return config.model_copy(update={"cameras": [mask_camera(c) for c in config.cameras]})
 
 
 router.add_api_route(

@@ -120,6 +120,7 @@ def create_app(
         CORSMiddleware,
         allow_origins=origins,
         allow_credentials=True,
+        # No PATCH: the settings API is same-origin only, which is part of its CSRF protection.
         allow_methods=["GET", "POST", "DELETE", "PUT"],
         allow_headers=["Content-Type", "Authorization", "Cookie"],
         max_age=3600,

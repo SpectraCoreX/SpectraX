@@ -5,12 +5,13 @@ from __future__ import annotations
 import fcntl
 import os
 import re
+import tempfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 import typer
 import yaml
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from pydantic_settings import (
     BaseSettings,
     EnvSettingsSource,
@@ -123,6 +124,11 @@ def load_config_paths(config_path: Path) -> List[str]:
 # ---------------------------------------------------------------------------
 
 _CAMERA_NAME = re.compile(r"[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*")
+
+
+def mask_camera(name: str) -> str:
+    """The name, or ``***`` for a hand-written entry, which may hold credentials."""
+    return name if _CAMERA_NAME.fullmatch(name) else "***"
 
 
 def normalize_cameras(names: List[str]) -> List[str]:
@@ -346,31 +352,56 @@ def env_overrides() -> Dict[str, Any]:
     return EnvSettingsSource(SpectraXSettings)()
 
 
-def update_setup_overlay(changes: Dict[str, Any]) -> Path:
+def _replace_file(path: Path, text: str) -> None:
+    """Write a private (0600) file atomically; on failure the old one stays."""
+    # mkstemp creates a new 0600 file, so a planted symlink is never followed.
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f"{path.stem}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def update_setup_overlay(
+    changes: Dict[str, Any],
+    check: Optional[Callable[[Optional[SpectraXSettings], SpectraXSettings], None]] = None,
+) -> Path:
     """Merge changes into the saved overlay. The commented default config stays as is.
 
     Raises ``ValueError`` and writes nothing if the next start would reject the result.
+    ``check(before, after)`` runs under the lock and can raise to refuse the change;
+    ``before`` is None when the settings saved so far are invalid.
     """
     path = setup_overlay_path()
-    # Lock a separate file, because replace() swaps the overlay itself. flock covers
+    # Lock a separate file, because replacing the overlay swaps its inode. flock covers
     # threads (each call opens its own handle) and `spectrax setup` in another process.
-    with open(path.with_suffix(".lock"), "w", encoding="utf-8") as lock:
+    # O_NOFOLLOW and no O_TRUNC: a planted symlink is refused, not emptied.
+    lock = os.open(path.with_suffix(".lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        saved = _deep_merge(_read_yaml(path) if path.is_file() else {}, changes)
-        base = default_config_path()
-        SpectraXSettings(**_deep_merge(_read_yaml(base) if base.is_file() else {}, saved))
-
-        tmp = path.with_suffix(".tmp")
-        with open(tmp, "w", encoding="utf-8") as f:
-            f.write(
-                "# Written by `spectrax setup` and the settings API; comments are not kept.\n"
-                "# Overrides config/spectrax.yml unless --config is given.\n"
-                + yaml.safe_dump(saved)
-            )
-            f.flush()
-            os.fsync(f.fileno())
-        os.chmod(tmp, 0o600)
-        tmp.replace(path)
+        default = default_config_path()
+        base = _read_yaml(default) if default.is_file() else {}
+        old = _read_yaml(path) if path.is_file() else {}
+        new = _deep_merge(old, changes)
+        after = SpectraXSettings(**_deep_merge(base, new))
+        if check is not None:
+            try:
+                before = SpectraXSettings(**_deep_merge(base, old))
+            except ValidationError:
+                before = None  # this change repairs it
+            check(before, after)
+        _replace_file(
+            path,
+            "# Written by `spectrax setup` and the settings API; comments are not kept.\n"
+            "# Overrides config/spectrax.yml unless --config is given.\n" + yaml.safe_dump(new),
+        )
+    finally:
+        os.close(lock)  # also releases the lock
     return path
 
 

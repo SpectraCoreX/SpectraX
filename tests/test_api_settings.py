@@ -65,7 +65,8 @@ def make_client(config_file: Path | None = None, scope: str = "admin", **kwargs)
 
 
 @pytest.fixture
-def client(base_config) -> TestClient:
+def client(base_config, tmp_path, monkeypatch) -> TestClient:
+    monkeypatch.setattr("spectrax.utils.models_dir", lambda: tmp_path / "no-models")
     return make_client()
 
 
@@ -123,17 +124,63 @@ def test_get_returns_only_editable_settings(client):
         "detection_models": [
             "yolov8n.pt", "yolov8s.pt", "yolov8m.pt", "yolov8l.pt", "yolov8x.pt",
         ],
+        "detection_models_on_disk": [],
     }
 
 
 @pytest.mark.parametrize(
-    "camera", ["rtsp://user:hunter2@10.0.0.2/a", "user:hunter2@host/a", "http://h/?pw=hunter2"]
+    "camera",
+    [
+        "rtsp://user:hunter2@10.0.0.2/a",
+        "user:hunter2@host/a",
+        "http://h/?pw=hunter2",
+        "u:hunter2%40h/a",
+        "rtsp:/u:hunter2/a",
+        "cam?token=hunter2",
+        "//u:hunter2/h",
+        "cam\nhunter2",
+    ],
 )
-def test_get_hides_credentials_in_hand_written_cameras(base_config, camera):
+def test_hand_written_cameras_that_are_not_plain_names_are_hidden(base_config, camera):
     base_config.write_text(yaml.safe_dump({"cameras": [camera, "video/ok"]}))
-    response = make_client().get(URL)
+    client = make_client()
+    response = client.get(URL)
     assert "hunter2" not in response.text
     assert response.json()["settings"]["cameras"] == ["***", "video/ok"]
+
+    # The older read-scope endpoint too, without touching the running settings.
+    response = make_client(scope="read").get("/api/v1/system/config")
+    assert "hunter2" not in response.text
+    assert response.json()["cameras"] == ["***", "video/ok"]
+    client.get("/api/v1/system/config")
+    assert client.app.state.settings.cameras == [camera, "video/ok"]
+
+
+def test_detection_models_on_disk_are_listed(base_config, tmp_path, monkeypatch):
+    models_dir = tmp_path / "models"
+    models_dir.mkdir()
+    (models_dir / "yolov8n.pt").write_bytes(b"weights")
+    (models_dir / "custom.pt").write_bytes(b"weights")
+    (models_dir / "yolov8s.pt").mkdir()  # not a file, so nothing to load
+    monkeypatch.setattr("spectrax.utils.models_dir", lambda: models_dir)
+    workdir = tmp_path / "cwd"
+    workdir.mkdir()
+    monkeypatch.chdir(workdir)
+    client = make_client()
+    assert client.get(URL).json()["detection_models_on_disk"] == ["yolov8n.pt"]
+    # The detector also loads from the working directory, where downloads land.
+    (workdir / "yolov8x.pt").write_bytes(b"weights")
+    state = client.patch(URL, json={"detection": {"model": "yolov8m.pt"}}).json()
+    assert state["detection_models_on_disk"] == ["yolov8n.pt", "yolov8x.pt"]
+
+
+def test_cross_origin_patch_is_not_allowed_by_cors(client):
+    response = client.options(
+        URL,
+        headers={"Origin": "http://localhost:8080", "Access-Control-Request-Method": "PATCH"},
+    )
+    assert response.status_code != 200
+    assert "PATCH" not in response.headers.get("access-control-allow-methods", "")
 
 
 # --- PATCH -------------------------------------------------------------------
@@ -349,12 +396,90 @@ def test_failed_write_keeps_the_old_file(client, monkeypatch):
     def full_disk(*_args):
         raise OSError("No space left on /private/disk")
 
+    files = sorted(setup_overlay_path().parent.iterdir())
     monkeypatch.setattr(config.os, "fsync", full_disk)
     message = assert_error(
         client.patch(URL, json={"cameras": ["video/b"]}), 500, "internal_server_error"
     )
     assert "/private/disk" not in message
     assert setup_overlay_path().read_text() == before
+    assert sorted(setup_overlay_path().parent.iterdir()) == files  # no temp file left
+
+
+@pytest.mark.parametrize("name", ["setup.tmp", "setup.lock"])
+def test_planted_symlink_does_not_touch_its_target(client, tmp_path, name):
+    victim = tmp_path / "victim"
+    victim.write_text("precious")
+    setup_overlay_path().with_name(name).symlink_to(victim)
+    client.patch(URL, json={"cameras": ["video/a"]})
+    assert victim.read_text() == "precious"
+
+
+# --- combined memory limit ---------------------------------------------------
+
+UHD = {"width": 3840, "height": 2160}  # 5 s of pre-buffer fits in 4 GiB, 6 s does not
+
+
+def test_patch_over_the_memory_limit_is_rejected(client):
+    body = {
+        "cameras": [f"video/c{i}" for i in range(64)],
+        "detection": {"resolution": UHD},
+        "recording": {"pre_buffer_seconds": 60},
+    }
+    message = assert_error(client.patch(URL, json=body), 422, "unprocessable_entity")
+    for hint in ("resolution", "pre-buffer", "cameras"):
+        assert hint in message
+    assert not setup_overlay_path().exists()
+
+
+def test_memory_limit_counts_what_is_already_saved(client):
+    fits = {"detection": {"resolution": UHD}, "recording": {"pre_buffer_seconds": 5}}
+    assert client.patch(URL, json=fits).status_code == 200
+    before = setup_overlay_path().read_text()
+    for body in ({"recording": {"pre_buffer_seconds": 6}}, {"cameras": ["video/a", "video/b"]}):
+        assert_error(client.patch(URL, json=body), 422, "unprocessable_entity")
+    assert setup_overlay_path().read_text() == before
+
+
+@pytest.mark.parametrize("section", ["detection", "recording"])
+def test_memory_limit_applies_when_buffering_is_switched_on(client, section):
+    body = {"detection": {"resolution": UHD}, "recording": {"pre_buffer_seconds": 60}}
+    body[section]["enabled"] = False  # no frames are buffered
+    assert client.patch(URL, json=body).status_code == 200
+    switch_on = client.patch(URL, json={section: {"enabled": True}})
+    assert_error(switch_on, 422, "unprocessable_entity")
+
+
+def test_config_already_over_the_memory_limit_stays_editable(base_config):
+    base_config.write_text(
+        yaml.safe_dump(
+            {
+                "cameras": ["video/a", "video/b"],
+                "detection": {"resolution": UHD},
+                "recording": {"pre_buffer_seconds": 30},
+            }
+        )
+    )
+    client = make_client()
+    for body in (
+        {"detection": {"confidence": 0.3}},  # unrelated
+        {"cameras": ["video/x", "video/y"]},  # same size
+        {"recording": {"pre_buffer_seconds": 20}},  # smaller, still over
+    ):
+        assert client.patch(URL, json=body).status_code == 200
+    body = {"recording": {"pre_buffer_seconds": 21}}
+    assert_error(client.patch(URL, json=body), 422, "unprocessable_entity")
+
+
+def test_memory_limit_uses_env_values(base_config, monkeypatch):
+    monkeypatch.setenv("SPECTRAX_RECORDING__PRE_BUFFER_SECONDS", "60")
+    response = make_client().patch(URL, json={"detection": {"resolution": UHD}})
+    assert_error(response, 422, "unprocessable_entity")
+
+
+def test_patch_can_repair_an_invalid_saved_value(client, base_config):
+    base_config.write_text("detection: {confidence: 7}\n")
+    assert client.patch(URL, json={"detection": {"confidence": 0.5}}).status_code == 200
 
 
 def test_concurrent_patches_all_survive(client, monkeypatch):

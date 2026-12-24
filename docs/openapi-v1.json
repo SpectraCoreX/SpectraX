@@ -1023,6 +1023,13 @@
             "title": "Detection Models",
             "type": "array"
           },
+          "detection_models_on_disk": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Detection Models On Disk",
+            "type": "array"
+          },
           "locked": {
             "additionalProperties": {
               "enum": [
@@ -1046,7 +1053,8 @@
           "settings",
           "locked",
           "restart_required",
-          "detection_models"
+          "detection_models",
+          "detection_models_on_disk"
         ],
         "title": "SettingsState",
         "type": "object"

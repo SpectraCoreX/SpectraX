@@ -81,6 +81,30 @@ def test_detector_masks_and_names_url_with_special_password():
     assert detector._mask_credentials(url) == "rtsps://***:***@127.0.0.1:8322/video/cam1"
 
 
+LOOPBACK = "rtsps://viewer:hunter2@127.0.0.1:8322/"
+
+
+@pytest.mark.parametrize(
+    ("url", "shown"),
+    [
+        # hand-written camera entries, as build_viewer_rtsp_urls puts them in the URL
+        (LOOPBACK + "user:hunter2@host/a", "rtsps://***:***@127.0.0.1:8322/***"),
+        (LOOPBACK + "u:hunter2%40h/a", "rtsps://***:***@127.0.0.1:8322/***"),
+        (LOOPBACK + "rtsp://u:hunter2@h/a", "rtsps://***:***@127.0.0.1:8322/***"),
+        (LOOPBACK + "cam?token=hunter2", "rtsps://***:***@127.0.0.1:8322/***"),
+        # other sources
+        ("user:hunter2@host/a", "***"),
+        ("rtsp://user:hun/ter2@host/a", "rtsp://***/***"),
+        ("rtsp://hunter2@host/a", "rtsp://***:***@host/a"),
+        ("rtsp://host:554/a", "rtsp://host:554/a"),
+    ],
+)
+def test_detector_source_never_shows_credentials(url, shown):
+    detector_mod = pytest.importorskip("spectrax.detection.detector")
+    detector = detector_mod.RTSPObjectDetector.__new__(detector_mod.RTSPObjectDetector)
+    assert detector._mask_credentials(url) == shown
+
+
 @pytest.mark.parametrize(
     ("bind", "host"),
     [("0.0.0.0", "127.0.0.1"), ("127.0.0.1", "127.0.0.1"), ("::", "[::1]"), ("::1", "[::1]")],

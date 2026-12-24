@@ -20,10 +20,18 @@ from spectrax.config import (
     SpectraXSettings,
     env_overrides,
     load_settings_or_default,
+    mask_camera,
     update_setup_overlay,
 )
+from spectrax.utils import resolve_model_path
 
 logger = logging.getLogger("spectrax.settings")
+
+GIB = 1024**3
+MAX_BUFFER_BYTES = 4 * GIB
+# ponytail: assumed, because the real rate is unknown here. A faster camera uses more memory
+# than estimated; use measured FPS if that matters.
+ASSUMED_FPS = 30
 
 
 def _leaves(data: dict[str, Any], prefix: str = "") -> list[str]:
@@ -39,9 +47,30 @@ def _editable(settings: SpectraXSettings) -> EditableSettings:
     return EditableSettings.model_validate(settings, from_attributes=True)
 
 
-def _hide_credentials(camera: str) -> str:
-    """Cameras are plain names, but a hand-edited file can hold a URL with a password."""
-    return "***" if "://" in camera or "@" in camera else camera
+def _buffer_bytes(settings: SpectraXSettings) -> int:
+    """Estimated memory for the raw pre-buffer frames of all cameras."""
+    recording = settings.recording
+    if not (settings.detection.enabled and recording.enabled):
+        return 0  # no frames are buffered
+    size = settings.detection.resolution
+    frame = size.width * size.height * 3
+    return frame * ASSUMED_FPS * recording.pre_buffer_seconds * len(settings.cameras)
+
+
+def _check_memory(before: Optional[SpectraXSettings], after: SpectraXSettings) -> None:
+    """Refuse a change that raises the estimate above the limit.
+
+    A hand-written config may already be over it, and must stay editable.
+    """
+    needed = _buffer_bytes(after)
+    current = _buffer_bytes(before) if before is not None else 0
+    if needed > MAX_BUFFER_BYTES and needed > current:
+        raise HTTPException(
+            status_code=422,
+            detail=f"These settings could need about {needed / GIB:.1f} GiB of memory for the "
+            f"recording pre-buffer; the limit is {MAX_BUFFER_BYTES // GIB} GiB. Lower the "
+            "resolution, the pre-buffer seconds or the number of cameras. Nothing was saved.",
+        )
 
 
 def _locked(editable: EditableSettings, config_file: Optional[Path]) -> dict[str, str]:
@@ -58,12 +87,15 @@ def _locked(editable: EditableSettings, config_file: Optional[Path]) -> dict[str
 
 def _state(running: SpectraXSettings, config_file: Optional[Path]) -> dict[str, Any]:
     saved = _editable(load_settings_or_default(config_file))
-    cameras = [_hide_credentials(camera) for camera in saved.cameras]
+    cameras = [mask_camera(camera) for camera in saved.cameras]
+    models = get_args(DetectionModel)
     return {
         "settings": saved.model_copy(update={"cameras": cameras}),
         "locked": _locked(saved, config_file),
         "restart_required": saved != _editable(running),
-        "detection_models": get_args(DetectionModel),
+        "detection_models": models,
+        # Resolved like the detector does: working directory first, then models/.
+        "detection_models_on_disk": [m for m in models if Path(resolve_model_path(m)).is_file()],
     }
 
 
@@ -119,7 +151,7 @@ def change_settings(
     try:
         _reject_locked(names, config_file)
         if names:
-            update_setup_overlay(changes)
+            update_setup_overlay(changes, check=_check_memory)
             logger.info("Settings saved by %r: %s", principal.subject, ", ".join(names))
         return _state(running, config_file)
     except (OSError, ValueError, yaml.YAMLError) as exc:

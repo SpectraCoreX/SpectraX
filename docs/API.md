@@ -160,15 +160,20 @@ Notes:
   },
   "locked": {"detection.confidence": "env"},
   "restart_required": false,
-  "detection_models": ["yolov8n.pt", "yolov8s.pt", "yolov8m.pt", "yolov8l.pt", "yolov8x.pt"]
+  "detection_models": ["yolov8n.pt", "yolov8s.pt", "yolov8m.pt", "yolov8l.pt", "yolov8x.pt"],
+  "detection_models_on_disk": ["yolov8l.pt"]
 }
 ```
 
 - `locked` names the fields that cannot be changed here, and why: `env` (a `SPECTRAX_*`
   variable sets it) or `config_file` (the server runs with `--config`, which locks every field).
 - `restart_required` is true while the saved settings differ from the running ones.
-- A hand-written camera entry that contains `://` or `@` is returned as `***`, because it can
-  hold a password.
+- `detection_models_on_disk` lists the models the server can load without a download (from
+  `models/` or its working directory). Any other model is downloaded at the next start. **If
+  that download fails, for example offline, SpectraX does not start** until the weights are
+  in `models/` or the model is changed.
+- A hand-written camera entry that is not a plain camera name is returned as `***`, because it
+  can hold a password. `/api/v1/system/config` does the same.
 
 `PATCH /api/v1/system/settings` takes the content of `settings`, with only the fields to
 change, and returns the same body as `GET`. Lists replace the saved list. The changes are
@@ -183,14 +188,20 @@ saved to `setup.yml` in the state directory and apply after a restart.
 | `cameras` | 1 to 64 names, same rules as `spectrax setup`; `iphone` is saved as `video/iphone` |
 | `detection.confidence`, `recording.min_confidence` | 0 to 1 |
 | `detection.resolution` | `width` 160 to 3840, `height` 120 to 2160 |
-| `detection.model` | one of `detection_models`. Weights missing from `models/` are downloaded at the next start |
+| `detection.model` | one of `detection_models`; see `detection_models_on_disk` above |
 | `recording.pre_buffer_seconds` | 0 to 60 |
 | `recording.post_buffer_seconds` | 1 to 300 |
 | `recording.max_storage_gb` | 1 to 100000. Lowering it deletes the oldest recordings after the restart |
 | `recording.record_objects` | up to 100 class names; `null` or `[]` = all |
 
+The pre-buffer keeps raw frames in memory, so the saved settings are also checked together:
+`width × height × 3 × 30 fps × pre_buffer_seconds × cameras` may not exceed 4 GiB while
+detection and recording are both enabled. A camera faster than 30 fps uses more than this
+estimate. If a hand-written config is already over the limit, changes that do not raise the
+estimate are still accepted.
+
 Errors, in all cases with nothing saved: **409** if a field in the request is locked, **422**
-for unknown fields, wrong types and values out of range, **500** if the saved files are damaged
+for unknown fields, wrong types, values out of range and settings over the memory limit, **500** if the saved files are damaged
 (run `spectrax doctor`).
 
 If MediaMTX runs as an external service, add new cameras to its `paths` too.

@@ -174,6 +174,13 @@ def test_overlay_that_would_stop_the_next_start_is_not_written(base_config):
     assert setup_overlay_path().read_text() == before
 
 
+def test_setup_is_not_subject_to_the_api_memory_limit(base_config, store, tty):
+    creds.set_admin_password(store, PASSWORD)
+    config.update_setup_overlay({"recording": {"pre_buffer_seconds": 60}})
+    assert run("setup", answers="\na,b,c,d,e,f\n\n").exit_code == 0
+    assert len(config.load_settings_or_default().cameras) == 6
+
+
 def test_serve_tells_the_app_about_the_config_flag(served, tmp_path):
     explicit = tmp_path / "mine.yml"
     explicit.write_text("mediamtx: {managed: false}\n")

@@ -21,8 +21,9 @@ detection:
   model: "yolov8n.pt"
 ```
 
-Paths are resolved by `spectrax.utils.resolve_model_path` (checks `models/` under
-the project root, then Ultralytics auto-download).
+Paths are resolved by `spectrax.utils.resolve_model_path`. A filename always means this
+directory, and Ultralytics downloads a missing model into it. For a file somewhere else,
+write a path with a directory part, such as `./custom.pt` or `/data/custom.pt`.
 
 ## Manual download
 

@@ -94,7 +94,7 @@ def _state(running: SpectraXSettings, config_file: Optional[Path]) -> dict[str, 
         "locked": _locked(saved, config_file),
         "restart_required": saved != _editable(running),
         "detection_models": models,
-        # Resolved like the detector does: working directory first, then models/.
+        # Resolved like the detector does: only in models/.
         "detection_models_on_disk": [m for m in models if Path(resolve_model_path(m)).is_file()],
     }
 

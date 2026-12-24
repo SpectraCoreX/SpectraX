@@ -106,12 +106,13 @@ detection:
 
 | Field | Notes |
 |-------|--------|
-| `model` | Filename resolved under `models/` or Ultralytics download |
+| `model` | Filename in `models/`, downloaded there by Ultralytics if missing; or a path such as `./custom.pt` |
 | `confidence` | 0.0–1.0 |
 | `filters.classes` | **null/`[]` = detect all**; non-empty = whitelist |
 | `tracking` | ByteTrack via supervision |
 
-Models live in repo-root `models/` (see `models/README.md`).
+Models live in repo-root `models/` (see `models/README.md`). A model file in the working
+directory is only used if you write its path, because loading a `.pt` file can run code.
 
 ---
 

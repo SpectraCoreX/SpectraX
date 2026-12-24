@@ -176,8 +176,8 @@ Notes:
 - `locked` names the fields that cannot be changed here, and why: `env` (a `SPECTRAX_*`
   variable sets it) or `config_file` (the server runs with `--config`, which locks every field).
 - `restart_required` is true while the saved settings differ from the running ones.
-- `detection_models_on_disk` lists the models the server can load without a download (from
-  `models/` or its working directory). Any other model is downloaded at the next start. **If
+- `detection_models_on_disk` lists the models the server can load without a download, from
+  `models/`. Any other model is downloaded there at the next start. **If
   that download fails, for example offline, SpectraX does not start** until the weights are
   in `models/` or the model is changed.
 - A hand-written camera entry that is not a plain camera name can hold a password. SpectraX

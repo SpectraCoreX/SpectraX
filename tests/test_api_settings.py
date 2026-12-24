@@ -174,10 +174,10 @@ def test_detection_models_on_disk_are_listed(base_config, tmp_path, monkeypatch)
     monkeypatch.chdir(workdir)
     client = make_client()
     assert client.get(URL).json()["detection_models_on_disk"] == ["yolov8n.pt"]
-    # The detector also loads from the working directory, where downloads land.
+    # The detector ignores the working directory.
     (workdir / "yolov8x.pt").write_bytes(b"weights")
     state = client.patch(URL, json={"detection": {"model": "yolov8m.pt"}}).json()
-    assert state["detection_models_on_disk"] == ["yolov8n.pt", "yolov8x.pt"]
+    assert state["detection_models_on_disk"] == ["yolov8n.pt"]
 
 
 def test_cross_origin_patch_is_not_allowed_by_cors(client):

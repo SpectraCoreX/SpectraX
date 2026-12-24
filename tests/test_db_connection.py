@@ -16,8 +16,9 @@ logger = logging.getLogger('db-connection-test')
 from spectrax.recording.db import RecordingsAPI
 from spectrax.recording.recorder import RecordingManager
 
-def test_db_connection():
+def test_db_connection(monkeypatch, tmp_path):
     """Test database connection with expanded paths."""
+    monkeypatch.setenv("HOME", str(tmp_path))  # never open the real recordings database
     
     # Test with default path in home directory
     logger.info("=== Testing database connection with default path ===")
@@ -50,7 +51,5 @@ def test_db_connection():
     except Exception as e:
         logger.error(f"Error accessing database: {e}")
     
+    assert db_path.startswith(str(tmp_path))
     logger.info("Database connection tests completed!")
-
-if __name__ == "__main__":
-    test_db_connection()

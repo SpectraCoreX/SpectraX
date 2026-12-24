@@ -12,8 +12,37 @@ logging.basicConfig(level=logging.INFO,
                     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger('video-recorder-api')
 
+CREATE_RECORDINGS_TABLE = """
+CREATE TABLE IF NOT EXISTS recordings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    timestamp DATETIME NOT NULL,
+    stream_id TEXT NOT NULL,
+    stream_name TEXT NOT NULL,
+    file_path TEXT NOT NULL,
+    duration REAL NOT NULL,
+    objects_detected TEXT NOT NULL,
+    thumbnail_path TEXT,
+    confidence REAL NOT NULL,
+    retained BOOLEAN DEFAULT 1,
+    tracker_ids TEXT
+)
+"""
+
+# ponytail: one stat() per file and request, a few microseconds each on a local disk.
+# Store the size in the table if recordings move to slow network storage.
+def _size_on_disk(path: Optional[str]) -> int:
+    """File size in bytes; 0 if there is no such file."""
+    try:
+        return os.path.getsize(path) if path else 0
+    except OSError:
+        return 0
+
+
 class RecordingsAPI:
-    """API for accessing and managing surveillance recordings database."""
+    """API for accessing and managing surveillance recordings database.
+
+    Database errors are logged and re-raised: an empty result means there is no data.
+    """
     
     def __init__(self, db_path: str = None, db_connection=None):
         """Initialize the API with database connection.
@@ -38,6 +67,8 @@ class RecordingsAPI:
         """Initialize database connection."""
         try:
             self.db_conn = sqlite3.connect(self.db_path, check_same_thread=False)
+            # With recording off, the event bus may have created this file without the table.
+            self.db_conn.execute(CREATE_RECORDINGS_TABLE)
             logger.info(f"Connected to database: {self.db_path}")
         except Exception as e:
             logger.error(f"Database connection failed: {e}")
@@ -58,7 +89,8 @@ class RecordingsAPI:
                        object_type: Optional[str] = None,
                        min_confidence: Optional[float] = None,
                        sort_by: str = "timestamp",
-                       sort_order: str = "desc") -> List[Dict]:
+                       sort_order: str = "desc",
+                       stream_name: Optional[str] = None) -> List[Dict]:
         """Get recordings from the database.
         
         Args:
@@ -71,6 +103,7 @@ class RecordingsAPI:
             min_confidence: Minimum confidence threshold
             sort_by: Field to sort by
             sort_order: Sort direction (asc, desc)
+            stream_name: Filter by exact camera name, stable across restarts
             
         Returns:
             List of recording information dictionaries
@@ -81,6 +114,10 @@ class RecordingsAPI:
         if stream_id:
             query += ' AND stream_id = ?'
             params.append(stream_id)
+            
+        if stream_name:
+            query += ' AND stream_name = ?'
+            params.append(stream_name)
             
         if start_date:
             query += ' AND timestamp >= ?'
@@ -136,14 +173,15 @@ class RecordingsAPI:
             return recordings
         except Exception as e:
             logger.error(f"Error retrieving recordings: {e}")
-            return []
+            raise
             
     def get_recordings_count(self, 
                           stream_id: Optional[str] = None,
                           start_date: Optional[str] = None,
                           end_date: Optional[str] = None,
                           object_type: Optional[str] = None,
-                          min_confidence: Optional[float] = None) -> int:
+                          min_confidence: Optional[float] = None,
+                          stream_name: Optional[str] = None) -> int:
         """Get total count of recordings matching the filters.
         
         Args:
@@ -152,6 +190,7 @@ class RecordingsAPI:
             end_date: End date filter (ISO format)
             object_type: Filter by object type
             min_confidence: Filter by minimum confidence
+            stream_name: Filter by exact camera name
             
         Returns:
             Total count of matching recordings
@@ -162,6 +201,10 @@ class RecordingsAPI:
         if stream_id:
             query += ' AND stream_id = ?'
             params.append(stream_id)
+            
+        if stream_name:
+            query += ' AND stream_name = ?'
+            params.append(stream_name)
             
         if start_date:
             query += ' AND timestamp >= ?'
@@ -188,7 +231,7 @@ class RecordingsAPI:
             return result[0] if result else 0
         except Exception as e:
             logger.error(f"Error getting recordings count: {e}")
-            return 0
+            raise
     
     def get_recording_by_id(self, recording_id: int) -> Optional[Dict]:
         """Get a specific recording by ID.
@@ -216,7 +259,7 @@ class RecordingsAPI:
             return recording
         except Exception as e:
             logger.error(f"Error retrieving recording {recording_id}: {e}")
-            return None
+            raise
     
     def delete_recording(self, recording_id: int) -> bool:
         """Delete a recording and its files.
@@ -225,7 +268,7 @@ class RecordingsAPI:
             recording_id: ID of the recording to delete
             
         Returns:
-            True if successful, False otherwise
+            True if deleted, False if there is no such recording
         """
         try:
             cursor = self.db_conn.cursor()
@@ -251,7 +294,7 @@ class RecordingsAPI:
             return True
         except Exception as e:
             logger.error(f"Error deleting recording {recording_id}: {e}")
-            return False
+            raise
     
     def get_alerts(self, 
                    limit: int = 100, 
@@ -330,7 +373,7 @@ class RecordingsAPI:
             return alerts
         except Exception as e:
             logger.error(f"Error retrieving alerts: {e}")
-            return []
+            raise
     
     def get_alerts_count(self, 
                         start_date: Optional[str] = None,
@@ -371,7 +414,7 @@ class RecordingsAPI:
             return result[0] if result else 0
         except Exception as e:
             logger.error(f"Error getting alerts count: {e}")
-            return 0
+            raise
     
     def get_object_stats(self, 
                         start_date: Optional[str] = None,
@@ -442,7 +485,7 @@ class RecordingsAPI:
             return result
         except Exception as e:
             logger.error(f"Error getting object stats: {e}")
-            return {'total_recordings': 0, 'object_counts': {}, 'object_percentages': {}}
+            raise
     
     def get_time_stats(self, 
                       object_type: Optional[str] = None,
@@ -510,7 +553,7 @@ class RecordingsAPI:
             return result
         except Exception as e:
             logger.error(f"Error getting time stats: {e}")
-            return {'hours': [], 'days': []}
+            raise
     
     def get_stream_stats(self, stream_id: str) -> Dict:
         """Get recording statistics for a specific stream.
@@ -545,7 +588,7 @@ class RecordingsAPI:
             }
         except Exception as e:
             logger.error(f"Error getting stream stats: {e}")
-            return {'recording_count': 0, 'total_duration': 0, 'latest_recording': None}
+            raise
     
     def get_comprehensive_stats(self,
                                stream_id: Optional[str] = None,
@@ -598,9 +641,8 @@ class RecordingsAPI:
                 if rec.get('duration'):
                     total_duration += rec['duration']
                 
-                # File size
-                if rec.get('file_size'):
-                    total_size += rec['file_size']
+                # Size on disk
+                total_size += _size_on_disk(rec['file_path']) + _size_on_disk(rec['thumbnail_path'])
                 
                 # Timestamps
                 timestamp = rec.get('timestamp')
@@ -637,7 +679,9 @@ class RecordingsAPI:
                 # Camera/stream stats
                 stream = rec.get('stream_id') or rec.get('stream_name', 'unknown')
                 if stream not in camera_stats:
-                    camera_stats[stream] = {'count': 0, 'duration_seconds': 0}
+                    camera_stats[stream] = {
+                        'count': 0, 'duration_seconds': 0, 'stream_name': rec['stream_name']
+                    }
                 camera_stats[stream]['count'] += 1
                 if rec.get('duration'):
                     camera_stats[stream]['duration_seconds'] += rec['duration']
@@ -666,14 +710,4 @@ class RecordingsAPI:
             }
         except Exception as e:
             logger.error(f"Error getting comprehensive stats: {e}")
-            return {
-                'total_recordings': 0,
-                'total_duration_seconds': 0,
-                'total_size_bytes': 0,
-                'total_size_gb': 0,
-                'oldest_recording': None,
-                'newest_recording': None,
-                'objects': {},
-                'trackers': {'total_unique_ids': 0, 'most_frequent': []},
-                'by_camera': {}
-            }
+            raise

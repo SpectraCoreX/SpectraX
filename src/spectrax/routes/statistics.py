@@ -2,6 +2,7 @@
 
 import logging
 import os
+import sqlite3
 from pathlib import Path
 from typing import Any, Optional
 
@@ -115,14 +116,20 @@ async def get_time_stats(
         raise HTTPException(status_code=500, detail="Internal server error") from e
 
 
+def _recording_stats(recordings_api: Any, stream_id: str) -> Optional[dict]:
+    """Stats of one stream, or None without a working DB, which must not hide live streams."""
+    try:
+        return recordings_api.get_stream_stats(stream_id) if recordings_api else None
+    except sqlite3.Error:
+        return None  # already logged by RecordingsAPI
+
+
 def stream_statuses(detector_manager: Any, recordings_api: Any) -> dict[str, dict]:
-    """Detector status per stream id, plus recording stats when the DB is wired."""
+    """Detector status per stream id, plus recording stats when the DB works."""
     return {
         stream_id: {
             **status,
-            "recording_stats": (
-                recordings_api.get_stream_stats(stream_id) if recordings_api else None
-            ),
+            "recording_stats": _recording_stats(recordings_api, stream_id),
         }
         for stream_id, status in detector_manager.get_detector_status().items()
     }

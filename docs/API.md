@@ -125,6 +125,14 @@ Notes:
 - Query parameters for `/api/v1/recordings`, `/stats/objects`, `/stats/time` and
   `/stats/summary` match their legacy equivalents (`stream_id`, `limit`, `offset`,
   `start_date`, `end_date`, `object_type`, `min_confidence`, `sort_by`, `sort_order`, `days`).
+- `/recordings` also takes `stream_name` (exact match, for example `iphone` for the camera
+  `video/iphone`). Use it to list a camera's clips: stream ids change on every start.
+- `by_camera` in `/stats/summary` is keyed by stream id, so a camera has one entry per server
+  run. Group the entries by their `stream_name` to get totals per camera.
+- `total_size_bytes` in `/stats/summary` is the disk space used by the matching clips and
+  their thumbnails. Missing files count as 0.
+- If the recordings database fails, `/recordings` and `/stats` routes return `500`, never an
+  empty result. `/streams` keeps working, with `recording_stats: null`.
 - v1 recording payloads omit server file paths and legacy `file_url`/`thumbnail_url`; fetch
   media through `/api/v1/recordings/{id}/video` and `/thumbnail`.
 - Unknown stream ids return `404` (legacy `/video/jpeg/{id}` returns a placeholder frame).
@@ -168,12 +176,13 @@ Notes:
 - `locked` names the fields that cannot be changed here, and why: `env` (a `SPECTRAX_*`
   variable sets it) or `config_file` (the server runs with `--config`, which locks every field).
 - `restart_required` is true while the saved settings differ from the running ones.
-- `detection_models_on_disk` lists the models the server can load without a download (from
-  `models/` or its working directory). Any other model is downloaded at the next start. **If
+- `detection_models_on_disk` lists the models the server can load without a download, from
+  `models/`. Any other model is downloaded there at the next start. **If
   that download fails, for example offline, SpectraX does not start** until the weights are
   in `models/` or the model is changed.
-- A hand-written camera entry that is not a plain camera name is returned as `***`, because it
-  can hold a password. `/api/v1/system/config` does the same.
+- A hand-written camera entry that is not a plain camera name can hold a password. SpectraX
+  does not start with one. If it is added while the server runs, this route returns `500`
+  until the list is replaced with `PATCH` or `spectrax setup`.
 
 `PATCH /api/v1/system/settings` takes the content of `settings`, with only the fields to
 change, and returns the same body as `GET`. Lists replace the saved list. The changes are
@@ -329,6 +338,7 @@ List recordings with filters.
 | Param | Notes |
 |-------|--------|
 | `stream_id` | Filter by stream |
+| `stream_name` | Filter by camera name (exact match) |
 | `limit` / `offset` | Pagination |
 | `start_date` / `end_date` | Time range |
 | `object_type` | Class name |

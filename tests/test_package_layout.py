@@ -78,4 +78,51 @@ def test_resolve_model_path_uses_models_dir(tmp_path, monkeypatch):
 
     monkeypatch.setattr(utils_mod, "models_dir", lambda: models)
     assert utils_mod.resolve_model_path("yolov8n.pt") == str(weight)
-    assert utils_mod.resolve_model_path("missing.pt") == "missing.pt"
+    # Still a path in models/, because Ultralytics downloads to the path it is given.
+    assert utils_mod.resolve_model_path("missing.pt") == str(models / "missing.pt")
+
+
+@pytest.fixture
+def planted(tmp_path, monkeypatch):
+    """A model file in the working directory and an empty models/ directory."""
+    from spectrax import utils as utils_mod
+
+    workdir = tmp_path / "cwd"
+    workdir.mkdir()
+    (workdir / "yolov8n.pt").write_bytes(b"planted")
+    monkeypatch.chdir(workdir)
+    monkeypatch.setattr(utils_mod, "models_dir", lambda: tmp_path / "models")
+    return workdir / "yolov8n.pt"
+
+
+@pytest.mark.unit
+def test_model_in_the_working_directory_needs_an_explicit_path(planted, tmp_path):
+    from spectrax.utils import resolve_model_path
+
+    assert resolve_model_path("yolov8n.pt") == str(tmp_path / "models" / "yolov8n.pt")
+    assert Path(resolve_model_path("./yolov8n.pt")).samefile(planted)
+    assert Path(resolve_model_path("../cwd/yolov8n.pt")).samefile(planted)
+    assert resolve_model_path(str(planted)) == str(planted)
+    assert resolve_model_path("weights/missing.pt") == "weights/missing.pt"
+
+
+@pytest.mark.detection
+def test_detector_downloads_a_missing_model_into_models_dir(planted, tmp_path, monkeypatch):
+    """Runs the real Ultralytics lookup, up to the download."""
+    for module in ("cv2", "supervision", "ultralytics"):
+        pytest.importorskip(module)
+    from ultralytics.utils import downloads
+
+    from spectrax.detection.config import DetectorConfig
+    from spectrax.detection.detector import DetectorManager
+
+    targets = []
+
+    def no_download(url, file, **_kwargs):
+        targets.append(file)
+        raise ConnectionError("offline")
+
+    monkeypatch.setattr(downloads, "safe_download", no_download)
+    with pytest.raises(ConnectionError):
+        DetectorManager().add_detector("rtsp://h/a", DetectorConfig(model_path="yolov8n.pt"))
+    assert targets == [tmp_path / "models" / "yolov8n.pt"]

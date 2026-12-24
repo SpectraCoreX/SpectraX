@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Any
 from datetime import datetime, timedelta
 
+from .db import CREATE_RECORDINGS_TABLE
+
 # Configure logging
 logging.basicConfig(level=logging.INFO, 
                     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
@@ -95,21 +97,7 @@ class RecordingManager:
             cursor = self.db_conn.cursor()
             
             # Create recordings table if it doesn't exist
-            cursor.execute('''
-            CREATE TABLE IF NOT EXISTS recordings (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                timestamp DATETIME NOT NULL,
-                stream_id TEXT NOT NULL,
-                stream_name TEXT NOT NULL,
-                file_path TEXT NOT NULL,
-                duration REAL NOT NULL,
-                objects_detected TEXT NOT NULL,
-                thumbnail_path TEXT,
-                confidence REAL NOT NULL,
-                retained BOOLEAN DEFAULT 1,
-                tracker_ids TEXT
-            )
-            ''')
+            cursor.execute(CREATE_RECORDINGS_TABLE)
             
             # Add tracker_ids column if it doesn't exist (for existing databases)
             try:

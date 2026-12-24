@@ -48,8 +48,10 @@ cameras:
 ```
 
 Logical MediaMTX path names. Each becomes an RTSP/RTSPS/HLS path. The part after the last
-`/` labels recordings, so keep it unique. `spectrax setup` accepts letters, digits, `-`,
-`_` and `/`, and turns a plain `iphone` into `video/iphone`.
+`/` labels recordings, so keep it unique. Names can hold letters, digits, `-` and `_`, with
+`/` between parts. SpectraX does not start with any other entry, such as a full URL; the
+error gives its position in the list. Fix the file or run `spectrax setup`. Setup also turns
+a plain `iphone` into `video/iphone`.
 
 ---
 
@@ -104,12 +106,13 @@ detection:
 
 | Field | Notes |
 |-------|--------|
-| `model` | Filename resolved under `models/` or Ultralytics download |
+| `model` | Filename in `models/`, downloaded there by Ultralytics if missing; or a path such as `./custom.pt` |
 | `confidence` | 0.0–1.0 |
 | `filters.classes` | **null/`[]` = detect all**; non-empty = whitelist |
 | `tracking` | ByteTrack via supervision |
 
-Models live in repo-root `models/` (see `models/README.md`).
+Models live in repo-root `models/` (see `models/README.md`). A model file in the working
+directory is only used if you write its path, because loading a `.pt` file can run code.
 
 ---
 

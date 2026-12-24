@@ -1,5 +1,6 @@
 """Utility functions for video-feed."""
 
+import os
 import socket
 import sys
 import typer
@@ -13,12 +14,19 @@ from .secrets import SecretsStore
 def resolve_model_path(model_name: str) -> str:
     """Resolve YOLO model path to use package models directory.
 
+    Loading a .pt file can run code, so a bare filename never means the working
+    directory. A missing one still resolves to models/: Ultralytics looks up a bare
+    name in other places, but downloads to the full path it is given.
+
     Args:
-        model_name: Model filename (e.g., 'yolov8n.pt') or full path
+        model_name: Model filename (e.g., 'yolov8n.pt') or a path with a directory part
 
     Returns:
-        Full path to model file, or original if it's already a full path
+        Path in models/ for a filename; a path the user wrote is kept if it exists
     """
+    if not os.path.dirname(model_name):
+        return str(models_dir() / model_name)
+
     model_path = Path(model_name)
 
     if model_path.is_absolute() or model_path.exists():

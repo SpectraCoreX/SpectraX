@@ -69,11 +69,16 @@
           "duration_seconds": {
             "title": "Duration Seconds",
             "type": "number"
+          },
+          "stream_name": {
+            "title": "Stream Name",
+            "type": "string"
           }
         },
         "required": [
           "count",
-          "duration_seconds"
+          "duration_seconds",
+          "stream_name"
         ],
         "title": "CameraSummary",
         "type": "object"
@@ -1824,6 +1829,22 @@
                 }
               ],
               "title": "Stream Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stream_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stream Name"
             }
           },
           {

@@ -29,6 +29,7 @@ def _file_url(file_path: str, recordings_directory: str) -> Optional[str]:
 @router.get("")
 async def get_recordings(
     stream_id: Optional[str] = None,
+    stream_name: Optional[str] = None,
     limit: int = Query(100, gt=0, le=1000),
     offset: int = Query(0, ge=0),
     start_date: Optional[str] = None,
@@ -45,6 +46,7 @@ async def get_recordings(
     try:
         recordings = recordings_api.get_recordings(
             stream_id=stream_id,
+            stream_name=stream_name,
             limit=limit,
             offset=offset,
             start_date=start_date,
@@ -56,6 +58,7 @@ async def get_recordings(
         )
         total = recordings_api.get_recordings_count(
             stream_id=stream_id,
+            stream_name=stream_name,
             start_date=start_date,
             end_date=end_date,
             object_type=object_type,

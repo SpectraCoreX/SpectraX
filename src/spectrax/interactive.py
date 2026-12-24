@@ -78,7 +78,18 @@ def _prompt_password(label: str, validate: Callable[[str], None]) -> str:
 
 def run_setup(store: SecretsStore) -> None:
     """Ask for the dashboard password, cameras and LAN access, then save them."""
-    settings = load_settings_or_default()
+    cameras_default = None
+    try:
+        settings = load_settings_or_default()
+        cameras_default = ", ".join(settings.cameras)
+    except ValueError as error:
+        try:
+            # Setup replaces the camera list, so it can repair one that is invalid.
+            settings = load_settings_or_default(changes={"cameras": []})
+        except ValueError as e:
+            typer.secho(f"Config load failed: {e}", fg=typer.colors.RED, err=True)
+            raise typer.Exit(1) from e
+        typer.secho(f"Enter the camera names again. {error}\n", fg=typer.colors.YELLOW)
     typer.secho("SpectraX setup", bold=True)
     typer.echo("Press Enter to accept the value in brackets.\n")
 
@@ -91,7 +102,7 @@ def run_setup(store: SecretsStore) -> None:
         )
     cameras = typer.prompt(
         "Camera names, separated by commas",
-        default=", ".join(settings.cameras),
+        default=cameras_default,
         value_proc=_cameras_value,
     )
     lan = typer.confirm(

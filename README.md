@@ -110,7 +110,7 @@ Start with `spectrax doctor`. It checks the installation and shows the config fi
 |---------|-------|
 | Phone cannot connect | Run `spectrax setup` and allow other devices, then restart. Check the computer's firewall |
 | Camera reports an authentication error | Use the `publisher` login, not the dashboard password. A wrong camera name in the URL gives the same error. Compare all three with `spectrax credentials show-stream` and the URL printed at startup |
-| Camera edit in `config/spectrax.yml` has no effect | `spectrax setup` answers override it. Run `spectrax setup` again |
+| Camera edit in `config/spectrax.yml` has no effect | The saved `setup.yml` overrides it. Run `spectrax setup` again |
 | Login returns 503 | No dashboard password is set. Run `spectrax setup` |
 | Detection is slow | Set `detection.model` to `yolov8n.pt`, the fastest model |
 
@@ -128,9 +128,9 @@ Lockfiles: `requirements.lock.txt` (full), `requirements-web-test.lock.txt` (sli
 
 ## Configuration
 
-Main file: **`config/spectrax.yml`** (no secrets in YAML). `spectrax setup` leaves it
-unchanged and saves cameras and `network.bind` to `setup.yml` in the state directory. Those
-two settings then override the main file, unless you pass `--config`. `spectrax` and
+Main file: **`config/spectrax.yml`** (no secrets in YAML). `spectrax setup` and the settings
+API leave it unchanged and save to `setup.yml` in the state directory. Settings saved there
+override the main file, unless you pass `--config`. `spectrax` and
 `spectrax doctor` print the files in use.
 
 ```yaml

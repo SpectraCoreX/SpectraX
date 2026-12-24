@@ -106,6 +106,7 @@ Routes **must not** use module globals / `set_*` setters.
 ```python
 # app.state populated by create_app / lifespan
 app.state.settings
+app.state.config_file          # --config path or None; set = settings API is read-only
 app.state.recordings_api
 app.state.recordings_dir
 app.state.detector_manager
@@ -122,7 +123,7 @@ Tests use `create_app(...)` / `tests.conftest.create_test_app` without MediaMTX 
 
 ## Configuration
 
-- **Files:** `config/spectrax.yml`, then `state_dir()/setup.yml` (from `spectrax setup`) → `SpectraXSettings`. `--config` replaces both.
+- **Files:** `config/spectrax.yml`, then `state_dir()/setup.yml` (from `spectrax setup` and `PATCH /api/v1/system/settings`) → `SpectraXSettings`. `--config` replaces both.
 - **Env:** `SPECTRAX_` + nested `__` (e.g. `SPECTRAX_NETWORK__BIND=0.0.0.0`).
 - **Secrets never in YAML** — `SecretsStore` only.
 - Class filters: `null` or `[]` → “all” (`list[str] | None`).

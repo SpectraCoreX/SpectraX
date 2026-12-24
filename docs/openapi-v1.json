@@ -196,6 +196,37 @@
         "title": "DetectionFilters",
         "type": "object"
       },
+      "DetectionPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "model": {
+            "enum": [
+              "yolov8n.pt",
+              "yolov8s.pt",
+              "yolov8m.pt",
+              "yolov8l.pt",
+              "yolov8x.pt"
+            ],
+            "title": "Model",
+            "type": "string"
+          },
+          "resolution": {
+            "$ref": "#/components/schemas/ResolutionPatch"
+          }
+        },
+        "title": "DetectionPatch",
+        "type": "object"
+      },
       "DetectionResolution": {
         "properties": {
           "height": {
@@ -257,6 +288,105 @@
           }
         },
         "title": "DetectionTrackingConfig",
+        "type": "object"
+      },
+      "EditableDetection": {
+        "properties": {
+          "confidence": {
+            "title": "Confidence",
+            "type": "number"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "resolution": {
+            "$ref": "#/components/schemas/DetectionResolution"
+          }
+        },
+        "required": [
+          "enabled",
+          "confidence",
+          "resolution",
+          "model"
+        ],
+        "title": "EditableDetection",
+        "type": "object"
+      },
+      "EditableRecording": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "max_storage_gb": {
+            "title": "Max Storage Gb",
+            "type": "number"
+          },
+          "min_confidence": {
+            "title": "Min Confidence",
+            "type": "number"
+          },
+          "post_buffer_seconds": {
+            "title": "Post Buffer Seconds",
+            "type": "integer"
+          },
+          "pre_buffer_seconds": {
+            "title": "Pre Buffer Seconds",
+            "type": "integer"
+          },
+          "record_objects": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Objects"
+          }
+        },
+        "required": [
+          "enabled",
+          "min_confidence",
+          "pre_buffer_seconds",
+          "post_buffer_seconds",
+          "max_storage_gb",
+          "record_objects"
+        ],
+        "title": "EditableRecording",
+        "type": "object"
+      },
+      "EditableSettings": {
+        "properties": {
+          "cameras": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cameras",
+            "type": "array"
+          },
+          "detection": {
+            "$ref": "#/components/schemas/EditableDetection"
+          },
+          "recording": {
+            "$ref": "#/components/schemas/EditableRecording"
+          }
+        },
+        "required": [
+          "cameras",
+          "detection",
+          "recording"
+        ],
+        "title": "EditableSettings",
         "type": "object"
       },
       "ErrorDetail": {
@@ -677,6 +807,58 @@
         "title": "RecordingList",
         "type": "object"
       },
+      "RecordingPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "max_storage_gb": {
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Max Storage Gb",
+            "type": "number"
+          },
+          "min_confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Min Confidence",
+            "type": "number"
+          },
+          "post_buffer_seconds": {
+            "maximum": 300.0,
+            "minimum": 1.0,
+            "title": "Post Buffer Seconds",
+            "type": "integer"
+          },
+          "pre_buffer_seconds": {
+            "maximum": 60.0,
+            "minimum": 0.0,
+            "title": "Pre Buffer Seconds",
+            "type": "integer"
+          },
+          "record_objects": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 64,
+                  "pattern": "^\\w[\\w -]*$",
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Objects"
+          }
+        },
+        "title": "RecordingPatch",
+        "type": "object"
+      },
       "RecordingSummary": {
         "properties": {
           "by_camera": {
@@ -788,6 +970,93 @@
           "mediamtx"
         ],
         "title": "RedactedConfig",
+        "type": "object"
+      },
+      "ResolutionPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "height": {
+            "maximum": 2160.0,
+            "minimum": 120.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "width": {
+            "maximum": 3840.0,
+            "minimum": 160.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "title": "ResolutionPatch",
+        "type": "object"
+      },
+      "SettingsPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "cameras": {
+            "items": {
+              "maxLength": 128,
+              "type": "string"
+            },
+            "maxItems": 64,
+            "title": "Cameras",
+            "type": "array"
+          },
+          "detection": {
+            "$ref": "#/components/schemas/DetectionPatch"
+          },
+          "recording": {
+            "$ref": "#/components/schemas/RecordingPatch"
+          }
+        },
+        "title": "SettingsPatch",
+        "type": "object"
+      },
+      "SettingsState": {
+        "description": "Saved settings, which apply on the next start.",
+        "properties": {
+          "detection_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Detection Models",
+            "type": "array"
+          },
+          "detection_models_on_disk": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Detection Models On Disk",
+            "type": "array"
+          },
+          "locked": {
+            "additionalProperties": {
+              "enum": [
+                "env",
+                "config_file"
+              ],
+              "type": "string"
+            },
+            "title": "Locked",
+            "type": "object"
+          },
+          "restart_required": {
+            "title": "Restart Required",
+            "type": "boolean"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/EditableSettings"
+          }
+        },
+        "required": [
+          "settings",
+          "locked",
+          "restart_required",
+          "detection_models",
+          "detection_models_on_disk"
+        ],
+        "title": "SettingsState",
         "type": "object"
       },
       "Stream": {
@@ -3095,6 +3364,188 @@
           }
         },
         "summary": "System Health",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/v1/system/settings": {
+      "get": {
+        "description": "Saved settings, which differ from the running ones until a restart.",
+        "operationId": "read_settings_api_v1_system_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Read Settings",
+        "tags": [
+          "system"
+        ]
+      },
+      "patch": {
+        "description": "Save the given fields. They apply after a restart; other fields stay as they are.",
+        "operationId": "change_settings_api_v1_system_settings_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Change Settings",
         "tags": [
           "system"
         ]

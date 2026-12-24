@@ -62,6 +62,7 @@ async def _default_lifespan(app: FastAPI):
 def create_app(
     *,
     settings: Optional[SpectraXSettings] = None,
+    config_file: Optional[Path] = None,
     secrets: Optional[SecretsStore] = None,
     session_signing_key: Optional[str] = None,
     recordings_api: Any = None,
@@ -80,6 +81,7 @@ def create_app(
 
     ``secrets`` defaults to :func:`select_secrets_store` (keyring on macOS,
     0600 file elsewhere). ``session_signing_key`` overrides the stored key.
+    ``config_file`` is the ``--config`` path, if given: it makes settings read-only.
     """
     if settings is None:
         settings = load_settings(None)
@@ -87,6 +89,7 @@ def create_app(
     app = FastAPI(title=title, lifespan=lifespan or _default_lifespan)
 
     app.state.settings = settings
+    app.state.config_file = config_file
     app.state.secrets = secrets if secrets is not None else select_secrets_store()
     app.state.session_signing_key = session_signing_key
     app.state.login_attempts = {}
@@ -117,6 +120,7 @@ def create_app(
         CORSMiddleware,
         allow_origins=origins,
         allow_credentials=True,
+        # No PATCH: the settings API is same-origin only, which is part of its CSRF protection.
         allow_methods=["GET", "POST", "DELETE", "PUT"],
         allow_headers=["Content-Type", "Authorization", "Cookie"],
         max_age=3600,

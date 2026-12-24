@@ -14,6 +14,7 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 import uuid
 
+from spectrax.config import mask_camera
 from spectrax.recording.recorder import RecordingManager
 from spectrax.detection.config import DetectorConfig
 from spectrax.utils import resolve_model_path
@@ -198,14 +199,17 @@ class RTSPObjectDetector:
         return True
         
     def _mask_credentials(self, url: str) -> str:
-        """Mask credentials in URL for logging purposes."""
-        import re
-        # Check if the URL contains credentials (username:password@)
-        if '@' in url:
-            # Replace credentials with '***:***'
-            masked_url = re.sub(r'://([^:]+):([^@]+)@', r'://***:***@', url)
-            return masked_url
-        return url
+        """Mask credentials in a source URL for logs and API responses."""
+        scheme, is_url, rest = url.partition("://")
+        if not is_url:
+            return mask_camera(url)
+        authority, slash, path = rest.partition("/")
+        _, has_login, host = authority.rpartition("@")
+        if has_login:
+            host = f"***:***@{host}"
+        elif "@" in path:
+            host = "***"  # an unescaped / in the password split it
+        return f"{scheme}://{host}{slash}{mask_camera(path) if path else ''}"
     
     def _resize_with_aspect_ratio(self, frame: np.ndarray, target_size: Tuple[int, int]) -> np.ndarray:
         """Resize frame while maintaining aspect ratio.

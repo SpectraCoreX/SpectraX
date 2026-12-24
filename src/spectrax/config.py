@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+import fcntl
 import os
+import re
+import tempfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 import typer
 import yaml
-from pydantic import BaseModel, Field, field_validator
-from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
+from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic_settings import (
+    BaseSettings,
+    EnvSettingsSource,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 
 from .constants import DEFAULT_PATHS
 from .paths import default_config_path, setup_overlay_path
@@ -109,6 +117,42 @@ def load_config_paths(config_path: Path) -> List[str]:
     except Exception as e:
         typer.secho(f"Failed to load paths: {e}", fg=typer.colors.RED)
         raise typer.Exit(1) from e
+
+
+# ---------------------------------------------------------------------------
+# Camera names
+# ---------------------------------------------------------------------------
+
+_CAMERA_NAME = re.compile(r"[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*")
+
+
+def mask_camera(name: str) -> str:
+    """The name, or ``***`` for a hand-written entry, which may hold credentials."""
+    return name if _CAMERA_NAME.fullmatch(name) else "***"
+
+
+def normalize_cameras(names: List[str]) -> List[str]:
+    """Check camera names; a plain ``iphone`` becomes ``video/iphone``.
+
+    The names become MediaMTX paths and URL parts. Recordings are labelled with
+    the last part only, so that part must be unique.
+    """
+    if not names:
+        raise ValueError("Enter at least one camera name.")
+    cameras: List[str] = []
+    seen: set[str] = set()
+    for name in names:
+        if not _CAMERA_NAME.fullmatch(name):
+            raise ValueError(
+                f"Invalid camera name {name!r}: use letters, digits, - and _ "
+                "(with / between parts, e.g. video/front-door)."
+            )
+        label = name.rsplit("/", 1)[-1]
+        if label.lower() in seen:
+            raise ValueError(f"Camera name {label!r} is used twice.")
+        seen.add(label.lower())
+        cameras.append(name if "/" in name else f"video/{name}")
+    return cameras
 
 
 # ---------------------------------------------------------------------------
@@ -288,7 +332,7 @@ def config_files(path: Path | None = None) -> List[Path]:
     """Config files in effect, later ones winning (env vars still win over all).
 
     An explicit path stands alone. Otherwise: the default config, then the
-    answers saved by ``spectrax setup``; each only if present.
+    overlay saved by ``spectrax setup`` and the settings API; each only if present.
     """
     if path is not None:
         return [Path(path)]
@@ -303,13 +347,64 @@ def load_settings_or_default(path: Path | None = None) -> SpectraXSettings:
     return SpectraXSettings(**data)
 
 
-def write_setup_overlay(cameras: List[str], bind: str) -> Path:
-    """Save the ``spectrax setup`` answers. The commented default config stays as is."""
+def env_overrides() -> Dict[str, Any]:
+    """Settings given by ``SPECTRAX_*`` env vars, nested like the config file."""
+    return EnvSettingsSource(SpectraXSettings)()
+
+
+def _replace_file(path: Path, text: str) -> None:
+    """Write a private (0600) file atomically; on failure the old one stays."""
+    # mkstemp creates a new 0600 file, so a planted symlink is never followed.
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f"{path.stem}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def update_setup_overlay(
+    changes: Dict[str, Any],
+    check: Optional[Callable[[Optional[SpectraXSettings], SpectraXSettings], None]] = None,
+) -> Path:
+    """Merge changes into the saved overlay. The commented default config stays as is.
+
+    Raises ``ValueError`` and writes nothing if the next start would reject the result.
+    ``check(before, after)`` runs under the lock and can raise to refuse the change;
+    ``before`` is None when the settings saved so far are invalid.
+    """
     path = setup_overlay_path()
-    path.write_text(
-        "# Written by `spectrax setup`, which replaces this file.\n"
-        "# Overrides config/spectrax.yml unless --config is given.\n"
-        + yaml.safe_dump({"cameras": cameras, "network": {"bind": bind}}),
-        encoding="utf-8",
-    )
+    # Lock a separate file, because replacing the overlay swaps its inode. flock covers
+    # threads (each call opens its own handle) and `spectrax setup` in another process.
+    # O_NOFOLLOW and no O_TRUNC: a planted symlink is refused, not emptied.
+    lock = os.open(path.with_suffix(".lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        default = default_config_path()
+        base = _read_yaml(default) if default.is_file() else {}
+        old = _read_yaml(path) if path.is_file() else {}
+        new = _deep_merge(old, changes)
+        after = SpectraXSettings(**_deep_merge(base, new))
+        if check is not None:
+            try:
+                before = SpectraXSettings(**_deep_merge(base, old))
+            except ValidationError:
+                before = None  # this change repairs it
+            check(before, after)
+        _replace_file(
+            path,
+            "# Written by `spectrax setup` and the settings API; comments are not kept.\n"
+            "# Overrides config/spectrax.yml unless --config is given.\n" + yaml.safe_dump(new),
+        )
+    finally:
+        os.close(lock)  # also releases the lock
     return path
+
+
+def write_setup_overlay(cameras: List[str], bind: str) -> Path:
+    """Save the ``spectrax setup`` answers, keeping other saved settings."""
+    return update_setup_overlay({"cameras": cameras, "network": {"bind": bind}})

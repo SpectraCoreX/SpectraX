@@ -14,6 +14,11 @@ def get_settings(request: Request) -> Any:
     return getattr(request.app.state, "settings", None)
 
 
+def get_config_file(request: Request) -> Optional[Path]:
+    """The ``--config`` path, or None when the default config and overlay are in use."""
+    return getattr(request.app.state, "config_file", None)
+
+
 def get_secrets(request: Request) -> SecretsStore:
     return request.app.state.secrets
 

@@ -43,7 +43,7 @@ def default_config_path() -> Path:
 
 
 def setup_overlay_path() -> Path:
-    """Answers saved by ``spectrax setup``, layered over the default config."""
+    """Settings saved by ``spectrax setup`` and the settings API, over the default config."""
     return state_dir() / "setup.yml"
 
 

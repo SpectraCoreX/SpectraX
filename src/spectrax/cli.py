@@ -29,7 +29,11 @@ from spectrax.paths import setup_overlay_path, state_dir
 from spectrax.secrets import select_secrets_store
 from spectrax.utils import show_stream_credentials
 
-app = typer.Typer(add_completion=False, help="SpectraX surveillance core")
+app = typer.Typer(
+    add_completion=False,
+    help="SpectraX surveillance core",
+    pretty_exceptions_show_locals=False,  # they include the config and passwords
+)
 admin_app = typer.Typer(help="Admin dashboard password management")
 apikey_app = typer.Typer(help="API key management for machine clients")
 credentials_app = typer.Typer(help="Change passwords, reveal stream credentials (TTY)")
@@ -95,7 +99,11 @@ def serve(
     from spectrax.credentials import get_credentials
     from spectrax.utils import detect_host_ip
 
-    settings = _load_settings(config_file)
+    try:
+        settings = _load_settings(config_file)
+    except ValueError as e:
+        typer.secho(f"Config load failed: {e}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1) from e
     store = select_secrets_store()
     updates = {}
     if host is not None:

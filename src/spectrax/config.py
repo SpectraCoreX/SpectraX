@@ -124,6 +124,7 @@ def load_config_paths(config_path: Path) -> List[str]:
 # ---------------------------------------------------------------------------
 
 _CAMERA_NAME = re.compile(r"[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*")
+_CAMERA_RULE = "use letters, digits, - and _ (with / between parts, e.g. video/front-door)."
 
 
 def mask_camera(name: str) -> str:
@@ -143,10 +144,7 @@ def normalize_cameras(names: List[str]) -> List[str]:
     seen: set[str] = set()
     for name in names:
         if not _CAMERA_NAME.fullmatch(name):
-            raise ValueError(
-                f"Invalid camera name {name!r}: use letters, digits, - and _ "
-                "(with / between parts, e.g. video/front-door)."
-            )
+            raise ValueError(f"Invalid camera name {name!r}: {_CAMERA_RULE}")
         label = name.rsplit("/", 1)[-1]
         if label.lower() in seen:
             raise ValueError(f"Camera name {label!r} is used twice.")
@@ -273,6 +271,7 @@ class SpectraXSettings(BaseSettings):
         env_prefix="SPECTRAX_",
         env_nested_delimiter="__",
         extra="ignore",
+        hide_input_in_errors=True,  # a hand-written value may hold a password
     )
 
     cameras: List[str] = Field(default_factory=lambda: list(DEFAULT_PATHS))
@@ -283,6 +282,15 @@ class SpectraXSettings(BaseSettings):
     events: EventsConfig = Field(default_factory=EventsConfig)
     security: SecurityConfig = Field(default_factory=SecurityConfig)
     mediamtx: MediamtxConfig = Field(default_factory=MediamtxConfig)
+
+    @field_validator("cameras")
+    @classmethod
+    def cameras_are_plain_names(cls, v: List[str]) -> List[str]:
+        # The error names the position only, because the entry may hold a password.
+        for number, name in enumerate(v, start=1):
+            if not _CAMERA_NAME.fullmatch(name):
+                raise ValueError(f"camera {number} in the list is not a valid name: {_CAMERA_RULE}")
+        return v
 
     @classmethod
     def settings_customise_sources(
@@ -339,12 +347,14 @@ def config_files(path: Path | None = None) -> List[Path]:
     return [p for p in (default_config_path(), setup_overlay_path()) if p.is_file()]
 
 
-def load_settings_or_default(path: Path | None = None) -> SpectraXSettings:
-    """Load and merge ``config_files(path)``, with env overrides."""
+def load_settings_or_default(
+    path: Path | None = None, changes: Optional[Dict[str, Any]] = None
+) -> SpectraXSettings:
+    """Load and merge ``config_files(path)``, then ``changes``, with env overrides."""
     data: Dict[str, Any] = {}
     for file in config_files(path):
         data = _deep_merge(data, _read_yaml(file))
-    return SpectraXSettings(**data)
+    return SpectraXSettings(**_deep_merge(data, changes or {}))
 
 
 def env_overrides() -> Dict[str, Any]:

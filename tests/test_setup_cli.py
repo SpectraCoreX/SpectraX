@@ -181,6 +181,43 @@ def test_setup_is_not_subject_to_the_api_memory_limit(base_config, store, tty):
     assert len(config.load_settings_or_default().cameras) == 6
 
 
+BAD_CAMERAS = "cameras: [video/ok, 'cam?token=hunter2']\nnetwork: {bind: 0.0.0.0}\n"
+
+
+@pytest.mark.parametrize("command", ["serve", "doctor"])
+def test_bad_camera_is_explained_without_printing_it(served, base_config, command):
+    base_config.write_text(BAD_CAMERAS)
+    result = run(command)
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)  # a message, not a traceback
+    assert "Config load failed" in result.output and "camera 2 " in result.output
+    assert "hunter2" not in result.output
+    assert served == []
+
+
+def test_setup_repairs_a_bad_camera(base_config, store, tty):
+    creds.set_admin_password(store, PASSWORD)
+    base_config.write_text(BAD_CAMERAS)
+    # The empty answer asks again: accepting a default would drop the other cameras.
+    result = run("setup", answers="\n\nfront,back\n\n")
+    assert result.exit_code == 0, result.output
+    assert "camera 2 " in result.output
+    assert "hunter2" not in result.output
+    settings = config.load_settings_or_default()
+    assert settings.cameras == ["video/front", "video/back"]
+    assert settings.network.bind == "0.0.0.0"  # the saved answer is still the default
+    assert base_config.read_text() == BAD_CAMERAS
+
+
+def test_setup_stops_early_on_errors_it_cannot_repair(base_config, store, tty, monkeypatch):
+    monkeypatch.setenv("SPECTRAX_CAMERAS", '["cam?token=hunter2"]')
+    result = run("setup")
+    assert result.exit_code == 1
+    assert "Config load failed" in result.output and "camera 1 " in result.output
+    assert "hunter2" not in result.output
+    assert not setup_overlay_path().exists()
+
+
 def test_serve_tells_the_app_about_the_config_flag(served, tmp_path):
     explicit = tmp_path / "mine.yml"
     explicit.write_text("mediamtx: {managed: false}\n")

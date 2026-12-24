@@ -142,18 +142,24 @@ def test_get_returns_only_editable_settings(client):
     ],
 )
 def test_hand_written_cameras_that_are_not_plain_names_are_hidden(base_config, camera):
-    base_config.write_text(yaml.safe_dump({"cameras": [camera, "video/ok"]}))
-    client = make_client()
-    response = client.get(URL)
-    assert "hunter2" not in response.text
-    assert response.json()["settings"]["cameras"] == ["***", "video/ok"]
-
-    # The older read-scope endpoint too, without touching the running settings.
-    response = make_client(scope="read").get("/api/v1/system/config")
+    # Second layer: loading the config refuses such a name, so put it into a running server.
+    client = make_client(scope="read")
+    running = client.app.state.settings.model_copy(update={"cameras": [camera, "video/ok"]})
+    client.app.state.settings = running
+    response = client.get("/api/v1/system/config")
     assert "hunter2" not in response.text
     assert response.json()["cameras"] == ["***", "video/ok"]
-    client.get("/api/v1/system/config")
-    assert client.app.state.settings.cameras == [camera, "video/ok"]
+    assert running.cameras == [camera, "video/ok"]
+
+    # Written to the file while the server runs: an error, and a new list repairs it.
+    client = make_client()
+    base_config.write_text(yaml.safe_dump({"cameras": [camera, "video/ok"]}))
+    response = client.get(URL)
+    assert_error(response, 500, "internal_server_error", "spectrax doctor")
+    assert "hunter2" not in response.text
+    response = client.patch(URL, json={"cameras": ["video/ok"]})
+    assert response.status_code == 200
+    assert response.json()["settings"]["cameras"] == ["video/ok"]
 
 
 def test_detection_models_on_disk_are_listed(base_config, tmp_path, monkeypatch):

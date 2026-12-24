@@ -180,8 +180,9 @@ Notes:
   `models/` or its working directory). Any other model is downloaded at the next start. **If
   that download fails, for example offline, SpectraX does not start** until the weights are
   in `models/` or the model is changed.
-- A hand-written camera entry that is not a plain camera name is returned as `***`, because it
-  can hold a password. `/api/v1/system/config` does the same.
+- A hand-written camera entry that is not a plain camera name can hold a password. SpectraX
+  does not start with one. If it is added while the server runs, this route returns `500`
+  until the list is replaced with `PATCH` or `spectrax setup`.
 
 `PATCH /api/v1/system/settings` takes the content of `settings`, with only the fields to
 change, and returns the same body as `GET`. Lists replace the saved list. The changes are

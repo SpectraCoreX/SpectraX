@@ -52,5 +52,29 @@ def test_detector_publishes_stream_transitions_only(test_db_path):
     events = bus.query()
     assert [e["type"] for e in events] == ["stream.online", "stream.offline", "stream.online"]
     assert {e["stream_id"] for e in events} == {detector.detector_id}
-    assert events[0]["data"] == {"name": "cam1"}
+    assert [e["data"] for e in events] == [{"name": "cam1", "stream_name": "cam1"}] * 3
+    bus.close()
+
+
+def test_detector_detection_events_carry_stream_name(test_db_path):
+    torch = pytest.importorskip("torch")
+    from ultralytics.engine.results import Results
+
+    from spectrax.detection.detector import RTSPObjectDetector
+
+    bus = EventBus(test_db_path)
+    clock = iter([0.0, 5.0])
+    bus._clock = lambda: next(clock)
+    detector = RTSPObjectDetector("rtsp://u:p@host:8554/video/cam1", event_bus=bus)
+    detector.tracker = None
+    frame = np.zeros((48, 64, 3), dtype=np.uint8)
+    boxes = torch.tensor([[1.0, 2.0, 30.0, 40.0, 0.5, 0.0]])
+    results = [Results(frame, path="", names={0: "person"}, boxes=boxes)]
+    for _ in range(2):
+        detector._process_results(frame, results)
+
+    events = bus.query()
+    assert [e["type"] for e in events] == ["detection.started", "detection.updated"]
+    objects = [{"class": "person", "confidence": 0.5, "bbox": [1, 2, 30, 40]}]
+    assert [e["data"] for e in events] == [{"objects": objects, "stream_name": "cam1"}] * 2
     bus.close()

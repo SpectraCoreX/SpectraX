@@ -15,30 +15,37 @@ from typing import Any, AsyncIterator, Callable, List, Optional
 
 from fastapi import FastAPI
 
-from spectrax.config import SpectraXSettings, write_cfg
+from spectrax.config import SpectraXSettings, host_port, loopback_host, write_cfg
 from spectrax.credentials import get_credentials
 from spectrax.events import EventBus
 from spectrax.paths import default_tls_paths, state_dir
 from spectrax.secrets import SecretsStore
-from spectrax.utils import detect_host_ip
 
 logger = logging.getLogger("spectrax.runtime")
 
 
 def build_viewer_rtsp_urls(settings: SpectraXSettings, creds: dict) -> List[str]:
-    """Build RTSP(S) viewer URLs for each configured camera path."""
-    bind = settings.network.bind
-    host = detect_host_ip() if bind in ("0.0.0.0", "::") else bind
+    """Build loopback RTSP(S) viewer URLs for each configured camera path."""
+    host = loopback_host(settings.network.bind)
     use_tls = settings.security.use_tls
     user = creds["read_user"]
     password = creds["read_pass"]
     urls: List[str] = []
     for path in settings.cameras:
         if use_tls:
-            urls.append(f"rtsps://{user}:{password}@{host}:8322/{path}")
+            urls.append(f"rtsps://{user}:{password}@{host_port(host, 8322)}/{path}")
         else:
-            urls.append(f"rtsp://{user}:{password}@{host}:8554/{path}")
+            urls.append(f"rtsp://{user}:{password}@{host_port(host, 8554)}/{path}")
     return urls
+
+
+def configure_loopback_capture() -> None:
+    """Let OpenCV's FFmpeg accept MediaMTX's self-signed cert.
+
+    Safe only because ``build_viewer_rtsp_urls`` always targets loopback. OpenCV
+    reads this process-wide variable on every open; an operator's value wins.
+    """
+    os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp|tls_verify;0")
 
 
 def _resolve_tls_paths(settings: SpectraXSettings) -> tuple[Optional[str], Optional[str]]:
@@ -147,6 +154,7 @@ def start_detection_stack(
             if store is None:
                 raise ValueError("start_detection_stack needs store or rtsp_urls")
             rtsp_urls = build_viewer_rtsp_urls(settings, get_credentials(store))
+            configure_loopback_capture()
         for url in rtsp_urls:
             detector_manager.add_detector(
                 source_url=url,

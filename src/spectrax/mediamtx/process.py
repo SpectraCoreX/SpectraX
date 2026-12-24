@@ -27,21 +27,22 @@ def check_installed(binary_name: str = MEDIAMTX_BIN) -> None:
 
 
 def launch(cfg_path: Path, binary_name: str = MEDIAMTX_BIN) -> subprocess.Popen:
-    """Start MediaMTX with the given config file."""
+    """Start MediaMTX with the given config file.
+
+    It inherits our stdout/stderr (terminal or journald). Do not use PIPE here:
+    nothing reads it, and MediaMTX freezes once the pipe buffer is full.
+    """
     cfg_path = Path(cfg_path)
     if not cfg_path.is_file():
         raise MediaMTXError(f"MediaMTX config not found: {cfg_path}")
     check_installed(binary_name)
-    proc = subprocess.Popen(
-        [binary_name, str(cfg_path)],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
+    proc = subprocess.Popen([binary_name, str(cfg_path)])
     # Brief settle; fail fast if process exits immediately
     time.sleep(0.5)
     if proc.poll() is not None:
-        stderr = (proc.stderr.read() if proc.stderr else b"").decode("utf-8", "replace")
-        raise MediaMTXError(f"MediaMTX exited immediately: {stderr[:500]}")
+        raise MediaMTXError(
+            f"MediaMTX exited immediately (code {proc.returncode}); see its output above"
+        )
     logger.info("MediaMTX started pid=%s config=%s", proc.pid, cfg_path)
     return proc
 

@@ -126,7 +126,9 @@ Notes:
 - v1 recording payloads omit server file paths and legacy `file_url`/`thumbnail_url`; fetch
   media through `/api/v1/recordings/{id}/video` and `/thumbnail`.
 - Unknown stream ids return `404` (legacy `/video/jpeg/{id}` returns a placeholder frame).
-- `/system/health` reports `degraded` when the detector manager or recordings DB is not wired.
+- `/system/health` reports `degraded` when the detector manager or recordings DB is not wired,
+  or when any configured camera is offline (`streams_online` < `streams_total`). Each stream
+  also reports `online`.
 - Not in v1: `GET /api/alerts` (superseded by `/api/v1/events`) and `/internal/mediamtx-auth`
   (MediaMTX's private auth callback, see [Internal](#internal-mediamtx-auth-callback)).
 

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import stat
 import sys
+import time
 import types
 from unittest.mock import MagicMock, patch
 
@@ -56,6 +58,27 @@ def test_build_viewer_rtsp_urls_plain():
     assert len(urls) == 2
 
 
+@pytest.mark.parametrize(
+    ("bind", "host"),
+    [("0.0.0.0", "127.0.0.1"), ("127.0.0.1", "127.0.0.1"), ("::", "[::1]"), ("::1", "[::1]")],
+)
+def test_detector_always_pulls_over_loopback(bind, host):
+    """TLS verification is off for this hop, so the URL must never leave the machine."""
+    settings = SpectraXSettings(cameras=["video/cam1"], network={"bind": bind})
+    urls = build_viewer_rtsp_urls(settings, {"read_user": "viewer", "read_pass": "x"})
+    assert urls == [f"rtsps://viewer:x@{host}:8322/video/cam1"]
+
+
+@pytest.mark.parametrize("preset", [None, "rtsp_transport;udp"])
+def test_loopback_capture_accepts_self_signed_cert(monkeypatch, preset):
+    name = "OPENCV_FFMPEG_CAPTURE_OPTIONS"
+    monkeypatch.setenv(name, preset or "")  # registers the restore on teardown
+    if preset is None:
+        monkeypatch.delenv(name)
+    runtime.configure_loopback_capture()
+    assert os.environ[name] == (preset or "rtsp_transport;tcp|tls_verify;0")
+
+
 def test_lifespan_skips_mediamtx_and_detection(tmp_path):
     settings = SpectraXSettings(
         mediamtx={"managed": False},
@@ -102,6 +125,34 @@ def test_mediamtx_launch_stop_mocked(tmp_path):
     fake.poll.return_value = None
     mtx.stop(fake)
     fake.terminate.assert_called_once()
+
+
+def test_mediamtx_output_cannot_block_the_process(tmp_path):
+    """An undrained pipe froze MediaMTX after ~64 KB of logs."""
+    from spectrax.mediamtx import process as mtx
+
+    done = tmp_path / "done"
+    fake_bin = tmp_path / "fake-mediamtx"
+    fake_bin.write_text(
+        f"#!{sys.executable}\n"
+        "import pathlib, sys, time\n"
+        "for s in (sys.stdout, sys.stderr):\n"
+        "    s.write('x' * 300_000)\n"
+        "    s.flush()\n"
+        f"pathlib.Path({str(done)!r}).touch()\n"
+        "time.sleep(30)\n"
+    )
+    fake_bin.chmod(0o755)
+    cfg = tmp_path / "mediamtx.yml"
+    cfg.write_text("paths: {}\n")
+    proc = mtx.launch(cfg, binary_name=str(fake_bin))
+    try:
+        deadline = time.monotonic() + 5
+        while not done.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert done.exists(), "process blocked writing its log output"
+    finally:
+        mtx.stop(proc)
 
 
 def test_cli_help_has_serve_not_run_detect():

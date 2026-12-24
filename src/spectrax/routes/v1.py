@@ -229,12 +229,17 @@ async def stream_events(
 
 @router.get("/system/health", response_model=models.Health, tags=["system"])
 async def system_health(request: Request):
-    detectors = request.app.state.detector_manager is not None
+    manager = request.app.state.detector_manager
+    detectors = manager is not None
     recordings_ready = request.app.state.recordings_api is not None
+    online = [s["online"] for s in manager.get_detector_status().values()] if detectors else []
+    healthy = recordings_ready and bool(online) and all(online)
     return {
-        "status": "ok" if detectors and recordings_ready else "degraded",
+        "status": "ok" if healthy else "degraded",
         "detectors": detectors,
         "recordings": recordings_ready,
+        "streams_online": sum(online),
+        "streams_total": len(online),
     }
 
 

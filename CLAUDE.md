@@ -104,7 +104,8 @@ Never commit directly to `main`.
   player cannot play. Re-verify playback after any OpenCV bump.
 - **RTSPS uses a self-signed cert** generated at runtime (`server.crt` /
   `server.key` at the repo root, gitignored); clients will show security
-  warnings. The generated `mediamtx.yml` is written under `state_dir()` and holds
+  warnings. Detectors skip verification, so `build_viewer_rtsp_urls` must only
+  ever return loopback URLs. The generated `mediamtx.yml` is written under `state_dir()` and holds
   no stream passwords. API auth is session cookie or bearer API key (Phase 0).
 - **MediaMTX stream auth is an HTTP callback** (`authMethod: http` →
   `POST /internal/mediamtx-auth`, `routes/mediamtx_auth.py`). Only loopback TCP

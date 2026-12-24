@@ -1,7 +1,6 @@
 # SpectraX Architecture
 
-**Status:** reflects **Phase 0–2** (security, repackage, DI + process inversion).  
-`/api/v1` REST, the EventBus and SSE (`/api/v1/events/stream`) are shipped (Phase 3, see [API.md](API.md)).
+**Status:** reflects Phases 0–3 and the Phase 4 dashboard. HTTP reference: [API.md](API.md).
 
 ## Overview
 
@@ -45,16 +44,15 @@ SpectraX/
 │   ├── auth_gate.py            # middleware, session, bearer, rate limit
 │   ├── paths.py                # project_root, state_dir, default config/TLS/models
 │   ├── api/deps.py             # get_recordings_api, get_detector_manager, …
-│   ├── routes/                 # FastAPI routers (unchanged URL prefixes)
+│   ├── routes/                 # /api/v1, MediaMTX callback, dashboard files
 │   ├── detection/              # detector + DetectorConfig + backends/ seam
 │   ├── recording/              # RecordingsAPI (db) + RecordingManager
 │   ├── mediamtx/               # process launch/stop
 │   ├── visualizer.py           # legacy start_visualizer bridge
-│   └── templates/              # login, viewer, recordings
+│   └── web/                    # built dashboard (scripts/build_dashboard.sh), committed
 ├── tests/                      # pytest (web-test CI suite + full-stack locals)
 ├── deploy/systemd/             # spectrax.service, mediamtx.service
-├── dashboard/                  # orphaned static HTML (unsupported until Phase 4)
-└── scripts/surveillance.sh     # thin launcher → spectrax serve
+└── scripts/                    # surveillance.sh (launcher), build_dashboard.sh, export_openapi_v1.py
 ```
 
 ## Process topology
@@ -88,7 +86,7 @@ See `deploy/README.md`.
 | Module | Role |
 |--------|------|
 | `cli.py` | Operator interface |
-| `app.py` | App factory, middleware, exception handler, `/status` `/feeds` |
+| `app.py` | App factory, middleware, exception handlers |
 | `runtime.py` | Production lifespan wiring |
 | `config.py` | `SpectraXSettings`, `load_settings`, MediaMTX `write_cfg` |
 | `secrets.py` / `credentials.py` | Secrets backends + admin/API-key/stream secrets |
@@ -121,6 +119,20 @@ from spectrax.api.deps import get_recordings_api, get_detector_manager
 
 Tests use `create_app(...)` / `tests.conftest.create_test_app` without MediaMTX or torch.
 
+## Dashboard
+
+A static Next.js export from a separate UI repository, committed in `src/spectrax/web/`.
+`scripts/build_dashboard.sh` rebuilds it and records the UI commit in `ui-commit.txt`.
+`routes/pages.py` serves it as the router's fallback, so it only answers paths that no route
+matched and cannot shadow `/api/v1`.
+
+- The file list and the CSP script hashes are read once at startup. Requests must match a listed
+  file exactly, which rules out path traversal and directory listings.
+- `AuthMiddleware` protects every page except the login page and its assets. Browsers without a
+  session go to `/login/?next=<path>`.
+- It is same-origin, so there is no CORS setup. That is part of the CSRF protection, together
+  with the `SameSite=Strict` cookie.
+
 ## Configuration
 
 - **Files:** `config/spectrax.yml`, then `state_dir()/setup.yml` (from `spectrax setup` and `PATCH /api/v1/system/settings`) → `SpectraXSettings`. `--config` replaces both.
@@ -144,13 +156,13 @@ Tests use `create_app(...)` / `tests.conftest.create_test_app` without MediaMTX 
 2. Detectors pull RTSP(S) with viewer credentials.
 3. YOLO + ByteTrack → overlays (MJPEG) and recording triggers.
 4. Clips + metadata → SQLite under `recordings_dir`.
-5. Dashboard/API serve JSON, files, and streams behind auth.
+5. `/api/v1` serves JSON, clips and streams behind auth. The dashboard is a client of it.
 
 ## Testing
 
 | Suite | Command |
 |-------|---------|
-| CI (slim) | `pip install -e ".[web-test,dev]"` + characterization/auth/config/secrets/app/runtime/layout tests |
+| CI (slim) | `pip install -e ".[web-test,dev]"` + characterization/dashboard/auth/config/secrets/app/runtime/layout tests |
 | Full stack | `pip install -e ".[cv,dev]"` + recording/db/supervision tests |
 
 Markers: `unit`, `api`, `db`, `recording`, `detection`, `slow`, `requires_mediamtx`, `integration`.
@@ -163,11 +175,11 @@ Markers: `unit`, `api`, `db`, `recording`, `detection`, `slow`, `requires_mediam
 | 1 Repackage (`src/spectrax`) | Done |
 | 2 DI + lifespan + CLI | Done |
 | 3 `/api/v1` + SSE EventBus + MediaMTX auth callback | Done |
-| 4 Docs polish + first external module | Partial (this doc set updated early) |
+| 4 Docs, dashboard on `/api/v1`, first external module | Dashboard done; the module lives in its own repository |
 
 ## Contributing
 
 1. Branch off `main` with type prefix (`feat/`, `fix/`, `docs/`).
-2. Prefer TDD for new behavior; keep Phase 0 characterization green.
+2. Prefer TDD for new behavior; keep the characterization tests green.
 3. Lint only files you touch (`ruff check --select E,F,B`); no mass reformat.
 4. Never commit secrets or `*.pt` weights.

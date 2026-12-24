@@ -4,14 +4,12 @@
 
 **Auth required** on almost all routes. The module contract is `/api/v1` (Phase 3); see [API v1](#api-v1-module-contract).
 
-**Legacy paths** (everything outside `/api/v1`) are deprecated and will be removed once the dashboard moves to `/api/v1` (Phase 4). They keep working unchanged until then.
-
 ## Authentication
 
 ### Session cookie (browser)
 
 ```http
-POST /auth/login
+POST /api/v1/auth/login
 Content-Type: application/json
 
 {"password":"<admin password>"}
@@ -23,10 +21,10 @@ Content-Type: application/json
 - Rate limited: `429` after repeated failures.
 
 ```http
-POST /auth/logout
+POST /api/v1/auth/logout
 ```
 
-Clears the session cookie.
+Clears the session cookie. Needs a session or key.
 
 ### Bearer API key (machines)
 
@@ -45,28 +43,31 @@ Only the raw key is shown once; storage is SHA-256 hashed.
 | Scope | Capabilities |
 |-------|----------------|
 | `read` | GET endpoints, streams, files |
-| `admin` | Everything `read` does + `DELETE /api/recordings/{id}`, `DELETE /api/v1/recordings/{id}` and `GET`/`PATCH /api/v1/system/settings` |
+| `admin` | Everything `read` does + `DELETE /api/v1/recordings/{id}` and `GET`/`PATCH /api/v1/system/settings` |
 
 ### Public routes (no auth)
 
-- `GET /login` — login HTML page
-- `POST /auth/login`, `POST /auth/logout`
-- `POST /api/v1/auth/login` (`POST /api/v1/auth/logout` requires a session or key)
+- `POST /api/v1/auth/login`
+- `/login`, `/login/`, `/_next/*` and `/favicon.ico`: the login page and the scripts, styles
+  and fonts it needs
+- `/docs`, `/docs/oauth2-redirect`, `/redoc` and `/openapi.json`: generated API docs
 
-All other routes return **401** without a valid session or bearer key.
+Everything else, including unknown paths, returns **401** without a valid session or key.
+Browser page requests are redirected to `/login/?next=<path>` instead. The one exception is
+[`/internal/mediamtx-auth`](#internal-mediamtx-auth-callback), which has its own check.
 
 ### Examples
 
 ```bash
 # Cookie session
-curl -c jar -b jar -X POST http://127.0.0.1:8080/auth/login \
+curl -c jar -b jar -X POST http://127.0.0.1:8080/api/v1/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"password":"…"}'
-curl -c jar -b jar http://127.0.0.1:8080/api/recordings
+curl -c jar -b jar http://127.0.0.1:8080/api/v1/recordings
 
 # Bearer
 export KEY=sx_…
-curl -H "Authorization: Bearer $KEY" http://127.0.0.1:8080/status
+curl -H "Authorization: Bearer $KEY" http://127.0.0.1:8080/api/v1/system/status
 ```
 
 ## Error format
@@ -81,9 +82,8 @@ curl -H "Authorization: Bearer $KEY" http://127.0.0.1:8080/status
 `unprocessable_entity`, `internal_server_error`, `service_unavailable`, `too_many_requests`).
 Validation messages name the offending field (`query.limit: …`).
 
-Legacy routes keep FastAPI's `{"detail": "…"}`; unhandled errors on legacy routes return
-`{"error": {"code": "internal", "message": "Internal server error"}}`. Neither shape carries
-stack traces or filesystem paths.
+Paths outside `/api/v1` use FastAPI's `{"detail": "…"}`. Neither shape carries stack traces or
+filesystem paths.
 
 ---
 
@@ -95,36 +95,38 @@ The frozen contract for modules. The OpenAPI document is committed at
 `tests/test_openapi_contract.py` fails when the live schema drifts from that file.
 Breaking changes go to `/api/v2`.
 
-| Method | Path | Auth | Response model | Legacy equivalent |
-|--------|------|------|----------------|-------------------|
-| POST | `/api/v1/auth/login` | public, rate-limited | `LoginResponse` | `POST /auth/login` |
-| POST | `/api/v1/auth/logout` | read | `LogoutResponse` | `POST /auth/logout` |
-| GET | `/api/v1/streams` | read | `StreamList` | `/api/streams`, `/feeds` |
-| GET | `/api/v1/streams/{stream_id}` | read | `Stream` | `/status?feed=` |
-| GET | `/api/v1/streams/{stream_id}/live.mjpeg` | read | MJPEG | `/video/stream?feed=` |
-| GET | `/api/v1/streams/{stream_id}/snapshot.jpg` | read | JPEG | `/video/jpeg/{id}` |
-| GET | `/api/v1/recordings` | read | `RecordingList` | `/api/recordings` |
-| GET | `/api/v1/recordings/{recording_id}` | read | `Recording` | `/api/recordings/{id}` |
-| GET | `/api/v1/recordings/{recording_id}/video` | read | MP4 | `/recordings/{path}` |
-| GET | `/api/v1/recordings/{recording_id}/thumbnail` | read | JPEG | `/recordings/{path}` |
-| DELETE | `/api/v1/recordings/{recording_id}` | **admin** | `DeleteResult` | `DELETE /api/recordings/{id}` |
-| GET | `/api/v1/stats/objects` | read | `ObjectStatsResponse` | `/api/stats/objects` |
-| GET | `/api/v1/stats/time` | read | `TimeStatsResponse` | `/api/stats/times` |
-| GET | `/api/v1/stats/streams/{stream_id}` | read | `StreamRecordingStats` | — |
-| GET | `/api/v1/stats/summary` | read | `RecordingSummary` | `/api/recordings/stats` |
-| GET | `/api/v1/events` | read | `EventList` | `/api/alerts` (partly) |
-| GET | `/api/v1/events/stream` | read | SSE (`text/event-stream`) | — |
-| GET | `/api/v1/system/health` | read | `Health` | — |
-| GET | `/api/v1/system/status` | read | `SystemStatus` | `/status` |
-| GET | `/api/v1/system/config` | read | `RedactedConfig` (no `security`) | — |
-| GET | `/api/v1/system/settings` | **admin** | `SettingsState` | — |
-| PATCH | `/api/v1/system/settings` | **admin** | `SettingsState` | — |
+| Method | Path | Auth | Response model |
+|--------|------|------|----------------|
+| POST | `/api/v1/auth/login` | public, rate-limited | `LoginResponse` |
+| POST | `/api/v1/auth/logout` | read | `LogoutResponse` |
+| GET | `/api/v1/streams` | read | `StreamList` |
+| GET | `/api/v1/streams/{stream_id}` | read | `Stream` |
+| GET | `/api/v1/streams/{stream_id}/live.mjpeg` | read | MJPEG |
+| GET | `/api/v1/streams/{stream_id}/snapshot.jpg` | read | JPEG |
+| GET | `/api/v1/recordings` | read | `RecordingList` |
+| GET | `/api/v1/recordings/{recording_id}` | read | `Recording` |
+| GET | `/api/v1/recordings/{recording_id}/video` | read | MP4 |
+| GET | `/api/v1/recordings/{recording_id}/thumbnail` | read | JPEG |
+| DELETE | `/api/v1/recordings/{recording_id}` | **admin** | `DeleteResult` |
+| GET | `/api/v1/stats/objects` | read | `ObjectStatsResponse` |
+| GET | `/api/v1/stats/time` | read | `TimeStatsResponse` |
+| GET | `/api/v1/stats/streams/{stream_id}` | read | `StreamRecordingStats` |
+| GET | `/api/v1/stats/summary` | read | `RecordingSummary` |
+| GET | `/api/v1/events` | read | `EventList` |
+| GET | `/api/v1/events/stream` | read | SSE (`text/event-stream`) |
+| GET | `/api/v1/system/health` | read | `Health` |
+| GET | `/api/v1/system/status` | read | `SystemStatus` |
+| GET | `/api/v1/system/config` | read | `RedactedConfig` (no `security`) |
+| GET | `/api/v1/system/settings` | **admin** | `SettingsState` |
+| PATCH | `/api/v1/system/settings` | **admin** | `SettingsState` |
 
 Notes:
 
-- Query parameters for `/api/v1/recordings`, `/stats/objects`, `/stats/time` and
-  `/stats/summary` match their legacy equivalents (`stream_id`, `limit`, `offset`,
-  `start_date`, `end_date`, `object_type`, `min_confidence`, `sort_by`, `sort_order`, `days`).
+- `/recordings` takes `stream_id`, `limit` (1 to 1000, default 100), `offset`, `start_date`,
+  `end_date`, `object_type`, `min_confidence`, `sort_by` (`timestamp`, `confidence` or
+  `duration`) and `sort_order` (`asc` or `desc`). `/stats/objects` and `/stats/summary` take
+  `stream_id`, `start_date` and `end_date`; `/stats/time` takes `stream_id`, `object_type` and
+  `days`.
 - `/recordings` also takes `stream_name` (exact match, for example `iphone` for the camera
   `video/iphone`). Use it to list a camera's clips: stream ids change on every start.
 - `by_camera` in `/stats/summary` is keyed by stream id, so a camera has one entry per server
@@ -133,14 +135,13 @@ Notes:
   their thumbnails. Missing files count as 0.
 - If the recordings database fails, `/recordings` and `/stats` routes return `500`, never an
   empty result. `/streams` keeps working, with `recording_stats: null`.
-- v1 recording payloads omit server file paths and legacy `file_url`/`thumbnail_url`; fetch
-  media through `/api/v1/recordings/{id}/video` and `/thumbnail`.
-- Unknown stream ids return `404` (legacy `/video/jpeg/{id}` returns a placeholder frame).
+- Recording payloads omit server file paths; fetch media through `/api/v1/recordings/{id}/video` and `/thumbnail`.
+- Unknown stream ids return `404`.
 - `/system/health` reports `degraded` when the detector manager or recordings DB is not wired,
   or when any configured camera is offline (`streams_online` < `streams_total`). Each stream
   also reports `online`.
-- Not in v1: `GET /api/alerts` (superseded by `/api/v1/events`) and `/internal/mediamtx-auth`
-  (MediaMTX's private auth callback, see [Internal](#internal-mediamtx-auth-callback)).
+- Clips are served only from the recordings directory, and only as `.mp4`, `.webm`, `.jpg`,
+  `.jpeg` or `.png`.
 
 ### Settings
 
@@ -273,124 +274,47 @@ curl -N -H "Authorization: Bearer sx_…" -H "Last-Event-ID: 41" \
 
 ---
 
-## Legacy routes (deprecated)
+## Dashboard
 
-**Legacy paths** (everything outside `/api/v1`) are deprecated and will be removed once the dashboard moves to `/api/v1` (Phase 4). They keep working unchanged until then.
+SpectraX serves the dashboard on the same port, as static files that use only `/api/v1`.
 
-## Pages
-
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| GET | `/login` | public | Login form |
-| GET | `/` | read | Live viewer |
-| GET | `/recordings.html` | read | Recordings UI |
-
----
-
-## System
-
-### GET /status
-
-Detector status for one feed (`?feed=`) or all.
-
-**Auth:** read  
-**503** if detector manager not started.
-
-### GET /feeds
-
-```json
-{
-  "feeds": {
-    "<id>": {"id": "…", "name": "…", "source": "rtsp://***@…"}
-  },
-  "default": "<id>"
-}
-```
-
-**Auth:** read
+- Pages: `/`, `/live-feed/`, `/recordings/` and `/system-config/`. They need a session or key.
+- An address without the final slash redirects to the one with it. Unknown paths return the
+  404 page with status 404.
+- `/_next/static/*` is sent with `Cache-Control: public, max-age=31536000, immutable`,
+  everything else with `no-cache`.
+- Pages have a `Content-Security-Policy` that allows only their own scripts.
+- If the dashboard files are missing, page requests return 503 with an explanation, and the
+  API keeps working.
 
 ---
 
-## Video
+## Removed
 
-### GET /video/stream
+These paths return 404, or 401 without a session or key. So a script that still logs in at
+`POST /auth/login` gets 401 even with the right password: change that address first.
 
-MJPEG stream with detection overlay.
+| Removed | Use |
+|---------|-----|
+| `POST /auth/login` | `POST /api/v1/auth/login` |
+| `POST /auth/logout` | `POST /api/v1/auth/logout` (needs a session or key) |
+| `GET /recordings.html` | `/recordings/` |
+| `GET /status` | `GET /api/v1/system/status` (streams are under `streams`) |
+| `GET /status?feed={id}` | `GET /api/v1/streams/{id}` |
+| `GET /feeds`, `GET /api/streams` | `GET /api/v1/streams` |
+| `GET /video/stream?feed={id}` | `GET /api/v1/streams/{id}/live.mjpeg` (the id is required) |
+| `GET /video/jpeg/{id}` | `GET /api/v1/streams/{id}/snapshot.jpg` |
+| `GET /api/recordings` | `GET /api/v1/recordings` |
+| `GET /api/recordings/{id}` | `GET /api/v1/recordings/{id}` |
+| `DELETE /api/recordings/{id}` | `DELETE /api/v1/recordings/{id}` |
+| `GET /api/recordings/stats` | `GET /api/v1/stats/summary` |
+| `GET /api/stats/objects` | `GET /api/v1/stats/objects` |
+| `GET /api/stats/times` | `GET /api/v1/stats/time` |
+| `GET /api/alerts` | `GET /api/v1/recordings?min_confidence=0.5`, or `GET /api/v1/events` |
+| `GET /recordings/{file}` | `GET /api/v1/recordings/{id}/video` and `/thumbnail` |
 
-**Query:** `feed` (optional detector id)  
-**Auth:** read (cookie required for `<img src>` in browser)  
-**503** if no detector.
-
-### GET /video/jpeg/{detector_id}
-
-Single JPEG frame. **Auth:** read.
-
----
-
-## Recordings API
-
-### GET /api/recordings
-
-List recordings with filters.
-
-**Query parameters (common):**
-
-| Param | Notes |
-|-------|--------|
-| `stream_id` | Filter by stream |
-| `stream_name` | Filter by camera name (exact match) |
-| `limit` / `offset` | Pagination |
-| `start_date` / `end_date` | Time range |
-| `object_type` | Class name |
-| `min_confidence` | Float |
-| `sort_by` | `timestamp` \| `confidence` \| `duration` |
-| `sort_order` | `asc` \| `desc` |
-
-**Auth:** read
-
-### GET /api/recordings/{id}
-
-Recording detail (includes relative `file_url` / `thumbnail_url` when possible).  
-**Auth:** read · **404** if missing.
-
-### DELETE /api/recordings/{id}
-
-Delete recording row and files. **Auth:** **admin** only · **404** if missing.
-
-### GET /api/recordings/stats
-
-Aggregate recording statistics. **Auth:** read.
-
----
-
-## Statistics
-
-| Method | Path | Auth |
-|--------|------|------|
-| GET | `/api/alerts` | read |
-| GET | `/api/stats/objects` | read |
-| GET | `/api/stats/times` | read |
-| GET | `/api/streams` | read (needs detector; recording stats optional) |
-
----
-
-## Files
-
-### GET /recordings/{file_path:path}
-
-Serve a file under the configured recordings directory.
-
-**Auth:** read  
-**Security:** path traversal blocked; allowlist `.mp4`, `.jpg`, `.jpeg`, `.png`, `.webm`.
-
----
-
-## Removed / not present
-
-| Endpoint | Status |
-|----------|--------|
-| `GET /paths` | **Removed** (Phase 0) — was unauthenticated side-server |
-| `POST /auth/verify` | **Removed** — MediaMTX stream verify, not API auth |
+v1 errors are `{"error": {"code", "message"}}`, not `{"detail"}`. `GET /paths` and
+`POST /auth/verify` were removed earlier and have no replacement.
 
 ---
 
@@ -419,7 +343,8 @@ Denials are logged at INFO with user, ip and action (never the password).
 
 ## CORS
 
-CORS allows same-host dashboard origins derived from bind/port (not open `*`). Prefer same-origin dashboard at the detection port.
+SpectraX sends no CORS headers: the dashboard is served from the same origin, and pages on other
+origins cannot read the API. Scripts and servers are not affected.
 
 ## OpenAPI
 

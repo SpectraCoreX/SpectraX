@@ -12,7 +12,7 @@ src/spectrax/          # Python package
 config/spectrax.yml    # example config (no secrets)
 models/                # YOLO weights (gitignored *.pt)
 tests/                 # pytest suite
-dashboard/             # orphaned static HTML until Phase 4
+src/spectrax/web/      # built dashboard, generated: never edit by hand
 ```
 
 ## Environment
@@ -70,11 +70,11 @@ pytest -m unit                          # by marker
 `pyproject.toml` sets `--strict-markers`, so any new marker must be added to
 `[tool.pytest.ini_options].markers`
 (`unit, integration, db, recording, detection, slow, requires_mediamtx, api`).
-CI uses the slim web-test extra (no torch) and runs characterization/auth/layout tests only.
+CI uses the slim web-test extra (no torch) and runs characterization/dashboard/auth/layout tests only.
 
 Coverage is sparse and concentrated on DB/recording/storage/auth; many modules
 still lack tests. Characterization tests in `tests/test_api_characterization.py`
-are the regression net for routes.
+are the regression net for routes, `tests/test_dashboard.py` for the served UI.
 
 ## Style
 
@@ -127,9 +127,17 @@ Never commit directly to `main`.
 - **`/api/v1` is the module contract** (`routes/v1.py`, models in `api/models.py`).
   `docs/openapi-v1.json` is frozen: after changing a v1 route, run
   `python scripts/export_openapi_v1.py` or `test_openapi_contract.py` fails.
-  Legacy un-versioned routes stay until the dashboard moves (Phase 4).
+  There are no un-versioned routes; handlers in `routes/{auth,recordings,statistics,video,files}.py`
+  have no router of their own and are registered by `v1.py`.
   The `/internal` callback must stay out of the schema (`include_in_schema=False`).
   When code and docs disagree, trust the code and update docs in the same PR.
+- **The dashboard is a static export** of the separate UI repo, committed in `src/spectrax/web/`.
+  Update it only with `scripts/build_dashboard.sh <ui-checkout> [commit]`, then restart.
+  `routes/pages.py` serves it as `app.router.default`, not as a mount at `/`, which would hide
+  v1's 405s and slash redirects. File list and CSP hashes are computed at startup.
+- **Public paths** are in `auth_gate.PUBLIC_PATHS` plus `/_next/`. The middleware must use
+  `request.scope["path"]`: `request.url.path` depends on the client's `Host` header.
+- **No CORS**: the UI is same-origin, and cross-origin `PATCH`/`DELETE` must stay impossible.
 - **Events** (`spectrax/events.py`): `EventBus.publish` runs on detector/recorder
   threads, inserts into the `events` table of `recordings.db` (WAL), then fans out
   to SSE queues via `call_soon_threadsafe`. Never `await` or do network I/O in it.

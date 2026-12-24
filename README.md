@@ -85,7 +85,7 @@ ffmpeg -re -stream_loop -1 -i some-video.mp4 -an -c:v libx264 -pix_fmt yuv420p \
 
 ### 4. Watch
 
-Open `http://127.0.0.1:8080/login` and sign in with the dashboard password. The port is
+Open `http://127.0.0.1:8080` and sign in with the dashboard password. The port is
 `detection.port` in the config. Clips are saved in `~/video-feed-recordings`.
 
 ## Change settings and passwords
@@ -189,19 +189,19 @@ Console scripts: `spectrax` and temporary alias `surveillance`.
 
 | Client | How |
 |--------|-----|
-| Browser dashboard | `POST /auth/login` with admin password → `HttpOnly` session cookie |
+| Browser dashboard | `POST /api/v1/auth/login` with admin password → `HttpOnly` session cookie |
 | Scripts / modules | `Authorization: Bearer sx_…` (`read` or `admin` scope) |
 | Admin password unset | Login returns **503** (API is not open) |
 
 ```bash
 # Session (cookie jar)
-curl -c jar -b jar -X POST http://127.0.0.1:8080/auth/login \
+curl -c jar -b jar -X POST http://127.0.0.1:8080/api/v1/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"password":"your-admin-password"}'
-curl -c jar -b jar http://127.0.0.1:8080/api/recordings
+curl -c jar -b jar http://127.0.0.1:8080/api/v1/recordings
 
 # Bearer
-curl -H "Authorization: Bearer sx_…" http://127.0.0.1:8080/status
+curl -H "Authorization: Bearer sx_…" http://127.0.0.1:8080/api/v1/system/status
 ```
 
 Default bind is **`127.0.0.1`**. Only use `0.0.0.0` after admin password + API keys are set.
@@ -212,57 +212,36 @@ Base URL: `http://127.0.0.1:8080` (or your `detection.port`).
 
 ### `/api/v1` (module contract)
 
-| Method | Path | Auth | Response model | Legacy equivalent |
-|--------|------|------|----------------|-------------------|
-| POST | `/api/v1/auth/login` | public, rate-limited | `LoginResponse` | `POST /auth/login` |
-| POST | `/api/v1/auth/logout` | read | `LogoutResponse` | `POST /auth/logout` |
-| GET | `/api/v1/streams` | read | `StreamList` | `/api/streams`, `/feeds` |
-| GET | `/api/v1/streams/{stream_id}` | read | `Stream` | `/status?feed=` |
-| GET | `/api/v1/streams/{stream_id}/live.mjpeg` | read | MJPEG | `/video/stream?feed=` |
-| GET | `/api/v1/streams/{stream_id}/snapshot.jpg` | read | JPEG | `/video/jpeg/{id}` |
-| GET | `/api/v1/recordings` | read | `RecordingList` | `/api/recordings` |
-| GET | `/api/v1/recordings/{recording_id}` | read | `Recording` | `/api/recordings/{id}` |
-| GET | `/api/v1/recordings/{recording_id}/video` | read | MP4 | `/recordings/{path}` |
-| GET | `/api/v1/recordings/{recording_id}/thumbnail` | read | JPEG | `/recordings/{path}` |
-| DELETE | `/api/v1/recordings/{recording_id}` | **admin** | `DeleteResult` | `DELETE /api/recordings/{id}` |
-| GET | `/api/v1/stats/objects` | read | `ObjectStatsResponse` | `/api/stats/objects` |
-| GET | `/api/v1/stats/time` | read | `TimeStatsResponse` | `/api/stats/times` |
-| GET | `/api/v1/stats/streams/{stream_id}` | read | `StreamRecordingStats` | — |
-| GET | `/api/v1/stats/summary` | read | `RecordingSummary` | `/api/recordings/stats` |
-| GET | `/api/v1/system/health` | read | `Health` | — |
-| GET | `/api/v1/system/status` | read | `SystemStatus` | `/status` |
-| GET | `/api/v1/system/config` | read | `RedactedConfig` (no `security`) | — |
+| Method | Path | Auth | Response model |
+|--------|------|------|----------------|
+| POST | `/api/v1/auth/login` | public, rate-limited | `LoginResponse` |
+| POST | `/api/v1/auth/logout` | read | `LogoutResponse` |
+| GET | `/api/v1/streams` | read | `StreamList` |
+| GET | `/api/v1/streams/{stream_id}` | read | `Stream` |
+| GET | `/api/v1/streams/{stream_id}/live.mjpeg` | read | MJPEG |
+| GET | `/api/v1/streams/{stream_id}/snapshot.jpg` | read | JPEG |
+| GET | `/api/v1/recordings` | read | `RecordingList` |
+| GET | `/api/v1/recordings/{recording_id}` | read | `Recording` |
+| GET | `/api/v1/recordings/{recording_id}/video` | read | MP4 |
+| GET | `/api/v1/recordings/{recording_id}/thumbnail` | read | JPEG |
+| DELETE | `/api/v1/recordings/{recording_id}` | **admin** | `DeleteResult` |
+| GET | `/api/v1/stats/objects` | read | `ObjectStatsResponse` |
+| GET | `/api/v1/stats/time` | read | `TimeStatsResponse` |
+| GET | `/api/v1/stats/streams/{stream_id}` | read | `StreamRecordingStats` |
+| GET | `/api/v1/stats/summary` | read | `RecordingSummary` |
+| GET | `/api/v1/system/health` | read | `Health` |
+| GET | `/api/v1/system/status` | read | `SystemStatus` |
+| GET | `/api/v1/system/config` | read | `RedactedConfig` (no `security`) |
+| GET | `/api/v1/system/settings` | **admin** | `SettingsState` |
+| PATCH | `/api/v1/system/settings` | **admin** | `SettingsState` |
 
 v1 errors use `{"error": {"code", "message"}}`. Frozen OpenAPI: [docs/openapi-v1.json](docs/openapi-v1.json)
 (regenerate with `python scripts/export_openapi_v1.py`).
 
-### Legacy routes (deprecated)
-
-**Legacy paths** (everything outside `/api/v1`) are deprecated and will be removed once the dashboard moves to `/api/v1` (Phase 4). They keep working unchanged until then.
-
-| Method | Path | Auth | Notes |
-|--------|------|------|-------|
-| POST | `/auth/login` | rate-limited | Sets session cookie |
-| POST | `/auth/logout` | — | Clears cookie |
-| GET | `/login` | public | Login page |
-| GET | `/` | read | Viewer |
-| GET | `/recordings.html` | read | Recordings UI |
-| GET | `/status` | read | Detector status |
-| GET | `/feeds` | read | Feed list |
-| GET | `/video/stream` | read | MJPEG (cookie works in `<img>`) |
-| GET | `/video/jpeg/{id}` | read | Single JPEG |
-| GET | `/api/recordings` | read | List/filter |
-| GET | `/api/recordings/{id}` | read | Detail |
-| DELETE | `/api/recordings/{id}` | **admin** | Delete clip |
-| GET | `/api/recordings/stats` | read | Stats |
-| GET | `/api/alerts` | read | Alerts |
-| GET | `/api/stats/objects` | read | Object stats |
-| GET | `/api/stats/times` | read | Time stats |
-| GET | `/api/streams` | read | Streams + recording stats |
-| GET | `/recordings/{path}` | read | File/thumbnail (path-safe) |
-
-`/paths` was removed in Phase 0. Events: `GET /api/v1/events` (history) and
-`GET /api/v1/events/stream` (SSE with `Last-Event-ID` replay).
+The un-versioned routes (`/auth/login`, `/api/recordings`, `/status` and others) were removed
+with the old dashboard. [docs/API.md](docs/API.md#removed) lists what replaces each one.
+Events: `GET /api/v1/events` (history) and `GET /api/v1/events/stream` (SSE with
+`Last-Event-ID` replay).
 
 Full reference: [docs/API.md](docs/API.md).
 
@@ -285,10 +264,10 @@ SpectraX/
 │   ├── detection/
 │   ├── recording/
 │   ├── mediamtx/
-│   └── templates/
+│   └── web/                # built dashboard (scripts/build_dashboard.sh)
 ├── tests/
 ├── deploy/systemd/         # spectrax.service + mediamtx.service
-└── scripts/surveillance.sh
+└── scripts/                # surveillance.sh, build_dashboard.sh, export_openapi_v1.py
 ```
 
 ## Production (Linux)
@@ -302,7 +281,7 @@ See [deploy/README.md](deploy/README.md):
 
 ```bash
 pip install -e ".[web-test,dev]"
-pytest tests/test_api_characterization.py tests/test_api_v1.py \
+pytest tests/test_api_characterization.py tests/test_dashboard.py tests/test_api_v1.py \
   tests/test_openapi_contract.py tests/test_auth.py \
   tests/test_config_model.py tests/test_secrets_store.py \
   tests/test_app_factory.py tests/test_runtime.py tests/test_package_layout.py \
@@ -310,6 +289,19 @@ pytest tests/test_api_characterization.py tests/test_api_v1.py \
 ```
 
 CI runs that suite on Ubuntu × Python 3.11/3.12 (no torch).
+
+### Dashboard
+
+The dashboard is a static Next.js export, committed in `src/spectrax/web/` and shipped in the
+package. Do not edit those files. To update them from a checkout of the UI repository (needs
+Node.js and npm), run this, then restart SpectraX:
+
+```bash
+scripts/build_dashboard.sh ../perimeter-ui            # the checkout's current commit
+scripts/build_dashboard.sh ../perimeter-ui <commit>   # or another one
+```
+
+It builds committed code only and records the UI commit in `src/spectrax/web/ui-commit.txt`.
 
 ## Documentation
 

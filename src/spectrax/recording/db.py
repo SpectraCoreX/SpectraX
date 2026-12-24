@@ -58,7 +58,8 @@ class RecordingsAPI:
                        object_type: Optional[str] = None,
                        min_confidence: Optional[float] = None,
                        sort_by: str = "timestamp",
-                       sort_order: str = "desc") -> List[Dict]:
+                       sort_order: str = "desc",
+                       stream_name: Optional[str] = None) -> List[Dict]:
         """Get recordings from the database.
         
         Args:
@@ -71,6 +72,7 @@ class RecordingsAPI:
             min_confidence: Minimum confidence threshold
             sort_by: Field to sort by
             sort_order: Sort direction (asc, desc)
+            stream_name: Filter by exact camera name, stable across restarts
             
         Returns:
             List of recording information dictionaries
@@ -81,6 +83,10 @@ class RecordingsAPI:
         if stream_id:
             query += ' AND stream_id = ?'
             params.append(stream_id)
+            
+        if stream_name:
+            query += ' AND stream_name = ?'
+            params.append(stream_name)
             
         if start_date:
             query += ' AND timestamp >= ?'
@@ -143,7 +149,8 @@ class RecordingsAPI:
                           start_date: Optional[str] = None,
                           end_date: Optional[str] = None,
                           object_type: Optional[str] = None,
-                          min_confidence: Optional[float] = None) -> int:
+                          min_confidence: Optional[float] = None,
+                          stream_name: Optional[str] = None) -> int:
         """Get total count of recordings matching the filters.
         
         Args:
@@ -152,6 +159,7 @@ class RecordingsAPI:
             end_date: End date filter (ISO format)
             object_type: Filter by object type
             min_confidence: Filter by minimum confidence
+            stream_name: Filter by exact camera name
             
         Returns:
             Total count of matching recordings
@@ -162,6 +170,10 @@ class RecordingsAPI:
         if stream_id:
             query += ' AND stream_id = ?'
             params.append(stream_id)
+            
+        if stream_name:
+            query += ' AND stream_name = ?'
+            params.append(stream_name)
             
         if start_date:
             query += ' AND timestamp >= ?'

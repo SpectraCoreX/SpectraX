@@ -276,6 +276,49 @@ def test_every_v1_json_route_declares_response_model(v1_client):
             assert route.response_model is not None, route.path
 
 
+# --- recordings of a camera across restarts ---------------------------------
+
+
+def _add_recording(client: TestClient, stream_id: str, stream_name: str, **columns) -> None:
+    row = {
+        "timestamp": "2026-12-02T10:00:00",
+        "stream_id": stream_id,
+        "stream_name": stream_name,
+        "file_path": "/nonexistent/clip.mp4",
+        "duration": 3.0,
+        "objects_detected": "[]",
+        "confidence": 0.8,
+        **columns,
+    }
+    conn = client.app.state.recordings_api.db_conn
+    conn.execute(
+        f"INSERT INTO recordings ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
+        list(row.values()),
+    )
+    conn.commit()
+
+
+def test_v1_recordings_filter_by_stream_name(v1_client):
+    _add_recording(v1_client, "run-1", "front")
+    _add_recording(v1_client, "run-2", "front")
+    _add_recording(v1_client, "run-2", "front-door")
+    headers = _bearer(v1_client, "read")
+
+    def query(**params) -> dict:
+        r = v1_client.get("/api/v1/recordings", params=params, headers=headers)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    page = query(stream_name="front", limit=1)
+    assert page["total"] == 2 and len(page["recordings"]) == 1
+    assert {r["stream_id"] for r in query(stream_name="front")["recordings"]} == {"run-1", "run-2"}
+    assert query(stream_name="front", stream_id="run-2")["total"] == 1
+    for name in ("fron", "FRONT", "front%", "' OR 1=1 --", "caf\u00e9"):  # exact, never SQL
+        body = query(stream_name=name)
+        assert (body["total"], body["recordings"]) == (0, [])
+    assert query()["total"] == 4
+
+
 # --- errors ---------------------------------------------------------------
 
 

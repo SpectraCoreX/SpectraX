@@ -125,6 +125,8 @@ Notes:
 - Query parameters for `/api/v1/recordings`, `/stats/objects`, `/stats/time` and
   `/stats/summary` match their legacy equivalents (`stream_id`, `limit`, `offset`,
   `start_date`, `end_date`, `object_type`, `min_confidence`, `sort_by`, `sort_order`, `days`).
+- `/recordings` also takes `stream_name` (exact match, for example `iphone` for the camera
+  `video/iphone`). Use it to list a camera's clips: stream ids change on every start.
 - v1 recording payloads omit server file paths and legacy `file_url`/`thumbnail_url`; fetch
   media through `/api/v1/recordings/{id}/video` and `/thumbnail`.
 - Unknown stream ids return `404` (legacy `/video/jpeg/{id}` returns a placeholder frame).
@@ -327,6 +329,7 @@ List recordings with filters.
 | Param | Notes |
 |-------|--------|
 | `stream_id` | Filter by stream |
+| `stream_name` | Filter by camera name (exact match) |
 | `limit` / `offset` | Pagination |
 | `start_date` / `end_date` | Time range |
 | `object_type` | Class name |

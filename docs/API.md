@@ -140,19 +140,21 @@ envelope:
 
 ```json
 {"v": 1, "id": "42", "type": "detection.started", "ts": "2026-12-09T10:00:00.123456+00:00",
- "stream_id": "<stream id>", "data": {"objects": [{"class": "person", "confidence": 0.91, "bbox": [1, 2, 30, 40]}]}}
+ "stream_id": "<stream id>", "data": {"objects": [{"class": "person", "confidence": 0.91, "bbox": [1, 2, 30, 40]}],
+  "stream_name": "<camera name>"}}
 ```
 
 - `id` is a monotonic integer sent as a string. `ts` is ISO-8601 UTC. `v` is the envelope
   version. `stream_id` matches the ids from `/api/v1/streams`.
 - Ids are allocated per process run, so a stream's id changes when the server restarts.
+  To match events to a camera across restarts, use `data.stream_name`.
 
 | `type` | When | `data` |
 |--------|------|--------|
-| `stream.online` | the first frame is read after start or after a drop | `name` |
-| `stream.offline` | a connect or frame read fails, or the detector stops | `name` |
-| `detection.started` | first detection on a stream after 5 s with none | `objects` |
-| `detection.updated` | detections continue; at most one every 5 s per stream | `objects` |
+| `stream.online` | the first frame is read after start or after a drop | `name`, `stream_name` |
+| `stream.offline` | a connect or frame read fails, or the detector stops | `name`, `stream_name` |
+| `detection.started` | first detection on a stream after 5 s with none | `objects`, `stream_name` |
+| `detection.updated` | detections continue; at most one every 5 s per stream | `objects`, `stream_name` |
 | `recording.completed` | a clip is finalized and saved | `recording_id`, `stream_name`, `duration`, `confidence`, `objects` |
 
 Events older than `events.retention_days` (default 30) are deleted at startup and then

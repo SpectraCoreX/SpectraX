@@ -153,6 +153,35 @@ def test_setup_rerun_keeps_password_and_offers_saved_answers(base_config, store,
     }
 
 
+def test_setup_keeps_settings_saved_in_the_browser(base_config, store, tty):
+    creds.set_admin_password(store, PASSWORD)
+    config.update_setup_overlay(
+        {"cameras": ["video/a", "video/b"], "detection": {"enabled": False}}
+    )
+    assert run("setup", answers="\nfront\ny\n").exit_code == 0
+    assert yaml.safe_load(setup_overlay_path().read_text()) == {
+        "cameras": ["video/front"],  # replaced, not appended
+        "network": {"bind": "0.0.0.0"},
+        "detection": {"enabled": False},
+    }
+
+
+def test_overlay_that_would_stop_the_next_start_is_not_written(base_config):
+    config.update_setup_overlay({"detection": {"confidence": 0.2}})
+    before = setup_overlay_path().read_text()
+    with pytest.raises(ValueError):
+        config.update_setup_overlay({"detection": {"confidence": 7}})
+    assert setup_overlay_path().read_text() == before
+
+
+def test_serve_tells_the_app_about_the_config_flag(served, tmp_path):
+    explicit = tmp_path / "mine.yml"
+    explicit.write_text("mediamtx: {managed: false}\n")
+    assert run("serve").exit_code == 0
+    assert run("serve", "--config", str(explicit)).exit_code == 0
+    assert [app.state.config_file for app, _ in served] == [None, explicit]
+
+
 def test_setup_rerun_can_change_password(base_config, store, tty):
     creds.set_admin_password(store, PASSWORD)
     result = run("setup", answers=f"n\n{NEW_PASSWORD}\n{NEW_PASSWORD}\n\n\n")

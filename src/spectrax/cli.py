@@ -45,8 +45,8 @@ def _load_settings(config_file: Optional[Path]):
     files = config_files(config_file)
     typer.echo("Config files:" if files else "Config files: none (built-in defaults)")
     for file in files:
-        from_setup = config_file is None and file == setup_overlay_path()
-        note = "  (from 'spectrax setup', overrides the file above)" if from_setup else ""
+        is_overlay = config_file is None and file == setup_overlay_path()
+        note = "  (saved by setup or the browser, overrides the file above)" if is_overlay else ""
         typer.echo(f"  {file}{note}")
     return load_settings_or_default(config_file)
 
@@ -122,6 +122,7 @@ def serve(
     )
     application = create_app(
         settings=settings,
+        config_file=config_file,
         secrets=store,
         recordings_dir=settings.recording.expanded_recordings_dir(),
         enable_auth=True,

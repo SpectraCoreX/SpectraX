@@ -30,8 +30,9 @@ pip install -e ".[web-test,dev]"
 MediaMTX must be on `PATH` (`brew install mediamtx`); the launcher hard-fails without it.
 Config lives in `config/spectrax.yml`; any field can be overridden with a
 `SPECTRAX_` env var using `__` for nesting (e.g. `SPECTRAX_NETWORK__BIND=0.0.0.0`).
-`spectrax setup` never edits that file: it writes `cameras` and `network.bind` to
-`state_dir()/setup.yml`, merged over it unless `--config` is given. Env vars win over both.
+`spectrax setup` (`cameras`, `network.bind`) and `PATCH /api/v1/system/settings` never edit
+that file: they merge changes into `state_dir()/setup.yml` with `update_setup_overlay`. It is
+layered over the config file unless `--config` is given. Env vars win over both.
 Two more env vars: `SPECTRAX_STATE_DIR` (runtime state; default
 `~/Library/Application Support/spectrax` on macOS, `~/.local/share/spectrax`
 elsewhere) and `SPECTRAX_SECRETS_BACKEND` (`auto` | `keyring` | `file`).

@@ -7,17 +7,19 @@ are free; renames or removals need ``/api/v2``.
 
 from __future__ import annotations
 
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
 from spectrax.config import (
     AppearanceConfig,
     DetectionConfig,
+    DetectionResolution,
     EventsConfig,
     MediamtxConfig,
     NetworkConfig,
     RecordingConfig,
+    normalize_cameras,
 )
 from spectrax.events import EventType
 
@@ -187,3 +189,92 @@ class RedactedConfig(BaseModel):
     recording: RecordingConfig
     events: EventsConfig
     mediamtx: MediamtxConfig
+
+
+# --- editable settings ----------------------------------------------------
+
+# A fixed list, because loading an untrusted .pt file can run code.
+DetectionModel = Literal["yolov8n.pt", "yolov8s.pt", "yolov8m.pt", "yolov8l.pt", "yolov8x.pt"]
+
+
+class EditableDetection(BaseModel):
+    enabled: bool
+    confidence: float
+    resolution: DetectionResolution
+    model: str  # a hand-edited config can name a model outside DetectionModel
+
+
+class EditableRecording(BaseModel):
+    enabled: bool
+    min_confidence: float
+    pre_buffer_seconds: int
+    post_buffer_seconds: int
+    max_storage_gb: float
+    record_objects: Optional[list[str]]  # null = all
+
+
+class EditableSettings(BaseModel):
+    cameras: list[str]  # "***" stands for a hand-written entry that may hold credentials
+    detection: EditableDetection
+    recording: EditableRecording
+
+
+class SettingsState(BaseModel):
+    """Saved settings, which apply on the next start."""
+
+    settings: EditableSettings
+    locked: dict[str, Literal["env", "config_file"]]  # "detection.confidence" -> what sets it
+    restart_required: bool  # the saved settings differ from the running ones
+    detection_models: list[str]
+
+
+def _drop_defaults(schema: dict[str, Any]) -> None:
+    for field in schema.get("properties", {}).values():
+        field.pop("default", None)
+
+
+class _Patch(BaseModel):
+    """Only the fields sent are changed.
+
+    ``None`` defaults mean "not sent": they are never validated, dumped
+    (``exclude_unset``) or shown in the schema, and an explicit null is rejected.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid", strict=True, allow_inf_nan=False, json_schema_extra=_drop_defaults
+    )
+
+
+class ResolutionPatch(_Patch):
+    width: int = Field(None, ge=160, le=3840)
+    height: int = Field(None, ge=120, le=2160)
+
+
+class DetectionPatch(_Patch):
+    enabled: bool = None
+    confidence: float = Field(None, ge=0, le=1)
+    resolution: ResolutionPatch = None
+    model: DetectionModel = None
+
+
+ObjectClass = Annotated[str, StringConstraints(max_length=64, pattern=r"^\w[\w -]*$")]
+
+
+class RecordingPatch(_Patch):
+    enabled: bool = None
+    min_confidence: float = Field(None, ge=0, le=1)
+    pre_buffer_seconds: int = Field(None, ge=0, le=60)  # raw frames held in memory per camera
+    post_buffer_seconds: int = Field(None, ge=1, le=300)
+    max_storage_gb: float = Field(None, ge=1, le=100_000)
+    record_objects: Optional[list[ObjectClass]] = Field(None, max_length=100)  # null or [] = all
+
+
+CameraName = Annotated[str, StringConstraints(max_length=128)]
+
+
+class SettingsPatch(_Patch):
+    cameras: Annotated[list[CameraName], AfterValidator(normalize_cameras)] = Field(
+        None, max_length=64
+    )
+    detection: DetectionPatch = None
+    recording: RecordingPatch = None

@@ -19,13 +19,14 @@ and network access, then starts. `spectrax setup` asks again. `spectrax serve` n
 From weakest to strongest:
 
 1. `config/spectrax.yml`
-2. `$SPECTRAX_STATE_DIR/setup.yml`, written by `spectrax setup`. It holds only `cameras`
-   and `network.bind`.
+2. `$SPECTRAX_STATE_DIR/setup.yml`, written by `spectrax setup` (`cameras` and
+   `network.bind`) and by [`PATCH /api/v1/system/settings`](API.md#settings). Each changes
+   only its own fields and keeps the rest. Comments in this file are not kept.
 3. `SPECTRAX_*` environment variables
 
 With `--config FILE`, that file replaces 1 and 2. Startup and `spectrax doctor` print the
-files in use. If a camera edit in `config/spectrax.yml` has no effect, `setup.yml`
-overrides it: run `spectrax setup` again or delete `setup.yml`.
+files in use. If an edit in `config/spectrax.yml` has no effect, `setup.yml` may override it:
+change the setting where you saved it, or delete `setup.yml` to drop all saved settings.
 
 Env overrides: nested keys with `SPECTRAX_` + `__`, e.g.:
 

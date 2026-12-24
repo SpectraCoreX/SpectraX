@@ -3,7 +3,7 @@
 Most endpoints re-register the legacy handlers under v1 paths with an explicit
 ``response_model``; the few wrappers below only adapt paths or add a 404 for
 unknown ids. No business logic lives here. Every route requires read scope
-(router dependency) except ``POST /auth/login``; DELETE keeps its admin check.
+(router dependency) except ``POST /auth/login``; DELETE and settings need admin.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from spectrax.api.deps import (
 from spectrax.api.errors import V1_PREFIX, ErrorResponse
 from spectrax.auth_gate import AuthPrincipal, require_read
 from spectrax.events import EventType, sse_stream
-from spectrax.routes import auth, files, recordings, statistics, video
+from spectrax.routes import auth, files, recordings, settings, statistics, video
 
 _ERRORS: dict[int | str, dict[str, Any]] = {
     code: {"model": ErrorResponse} for code in (401, 403, 404, 422, 500, 503)
@@ -253,8 +253,19 @@ async def system_status(manager: Any = Depends(get_detector_manager)):
 
 
 @router.get("/system/config", response_model=models.RedactedConfig, tags=["system"])
-async def system_config(settings: Any = Depends(get_settings)):
-    return settings
+async def system_config(config: Any = Depends(get_settings)):
+    return config
+
+
+router.add_api_route(
+    "/system/settings", settings.read_settings,
+    response_model=models.SettingsState, tags=["system"],
+)
+router.add_api_route(
+    "/system/settings", settings.change_settings, methods=["PATCH"],
+    response_model=models.SettingsState, responses={409: {"model": ErrorResponse}},
+    tags=["system"],
+)
 
 
 # --- contract -------------------------------------------------------------

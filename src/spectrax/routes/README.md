@@ -14,6 +14,7 @@ routes/
 ├── files.py         # GET /recordings/{path}
 ├── recordings.py    # /api/recordings CRUD
 ├── statistics.py    # /api/alerts, stats, streams
+├── settings.py      # /api/v1/system/settings handlers (registered by v1.py)
 └── v1.py            # /api/v1 module contract (re-registers the handlers above)
 ```
 
@@ -33,6 +34,9 @@ adapt paths or add a 404. Put new logic in the domain handler or service, never 
   `EventBus` (`spectrax/events.py`, `Depends(get_event_bus)`). Publish new event types with
   `bus.publish(type, stream_id, data)` from where the thing happens; add the type to
   `events.EventType`. `publish` is thread-safe and never blocks on SSE clients.
+- `GET`/`PATCH /system/settings` (admin) live in `settings.py`. To make another setting
+  editable, add it to `EditableSettings` and, with a range, to `SettingsPatch` in
+  `api/models.py`. Never add ports, `bind`, TLS, `codec`, `recordings_dir` or passwords.
 - After changing a v1 route or model, run `python scripts/export_openapi_v1.py` and commit
   `docs/openapi-v1.json`. Breaking changes go to `/api/v2`.
 
@@ -54,6 +58,7 @@ from spectrax.auth_gate import require_read, require_admin
 | `get_recordings_api` | `app.state.recordings_api` (503 if missing) |
 | `get_recordings_dir` | `app.state.recordings_dir` |
 | `get_detector_manager` | `app.state.detector_manager` |
+| `get_config_file` | `app.state.config_file` (`--config` path, or None) |
 | `get_secrets` | `app.state.secrets` (SecretsStore) |
 | `get_event_bus` | `app.state.event_bus` (503 if missing) |
 | `require_read` / `require_admin` | Session cookie or Bearer key |

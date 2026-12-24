@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+import fcntl
 import os
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import typer
 import yaml
 from pydantic import BaseModel, Field, field_validator
-from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    EnvSettingsSource,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 
 from .constants import DEFAULT_PATHS
 from .paths import default_config_path, setup_overlay_path
@@ -109,6 +116,37 @@ def load_config_paths(config_path: Path) -> List[str]:
     except Exception as e:
         typer.secho(f"Failed to load paths: {e}", fg=typer.colors.RED)
         raise typer.Exit(1) from e
+
+
+# ---------------------------------------------------------------------------
+# Camera names
+# ---------------------------------------------------------------------------
+
+_CAMERA_NAME = re.compile(r"[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*")
+
+
+def normalize_cameras(names: List[str]) -> List[str]:
+    """Check camera names; a plain ``iphone`` becomes ``video/iphone``.
+
+    The names become MediaMTX paths and URL parts. Recordings are labelled with
+    the last part only, so that part must be unique.
+    """
+    if not names:
+        raise ValueError("Enter at least one camera name.")
+    cameras: List[str] = []
+    seen: set[str] = set()
+    for name in names:
+        if not _CAMERA_NAME.fullmatch(name):
+            raise ValueError(
+                f"Invalid camera name {name!r}: use letters, digits, - and _ "
+                "(with / between parts, e.g. video/front-door)."
+            )
+        label = name.rsplit("/", 1)[-1]
+        if label.lower() in seen:
+            raise ValueError(f"Camera name {label!r} is used twice.")
+        seen.add(label.lower())
+        cameras.append(name if "/" in name else f"video/{name}")
+    return cameras
 
 
 # ---------------------------------------------------------------------------
@@ -288,7 +326,7 @@ def config_files(path: Path | None = None) -> List[Path]:
     """Config files in effect, later ones winning (env vars still win over all).
 
     An explicit path stands alone. Otherwise: the default config, then the
-    answers saved by ``spectrax setup``; each only if present.
+    overlay saved by ``spectrax setup`` and the settings API; each only if present.
     """
     if path is not None:
         return [Path(path)]
@@ -303,13 +341,39 @@ def load_settings_or_default(path: Path | None = None) -> SpectraXSettings:
     return SpectraXSettings(**data)
 
 
-def write_setup_overlay(cameras: List[str], bind: str) -> Path:
-    """Save the ``spectrax setup`` answers. The commented default config stays as is."""
+def env_overrides() -> Dict[str, Any]:
+    """Settings given by ``SPECTRAX_*`` env vars, nested like the config file."""
+    return EnvSettingsSource(SpectraXSettings)()
+
+
+def update_setup_overlay(changes: Dict[str, Any]) -> Path:
+    """Merge changes into the saved overlay. The commented default config stays as is.
+
+    Raises ``ValueError`` and writes nothing if the next start would reject the result.
+    """
     path = setup_overlay_path()
-    path.write_text(
-        "# Written by `spectrax setup`, which replaces this file.\n"
-        "# Overrides config/spectrax.yml unless --config is given.\n"
-        + yaml.safe_dump({"cameras": cameras, "network": {"bind": bind}}),
-        encoding="utf-8",
-    )
+    # Lock a separate file, because replace() swaps the overlay itself. flock covers
+    # threads (each call opens its own handle) and `spectrax setup` in another process.
+    with open(path.with_suffix(".lock"), "w", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        saved = _deep_merge(_read_yaml(path) if path.is_file() else {}, changes)
+        base = default_config_path()
+        SpectraXSettings(**_deep_merge(_read_yaml(base) if base.is_file() else {}, saved))
+
+        tmp = path.with_suffix(".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(
+                "# Written by `spectrax setup` and the settings API; comments are not kept.\n"
+                "# Overrides config/spectrax.yml unless --config is given.\n"
+                + yaml.safe_dump(saved)
+            )
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, 0o600)
+        tmp.replace(path)
     return path
+
+
+def write_setup_overlay(cameras: List[str], bind: str) -> Path:
+    """Save the ``spectrax setup`` answers, keeping other saved settings."""
+    return update_setup_overlay({"cameras": cameras, "network": {"bind": bind}})

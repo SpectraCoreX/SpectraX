@@ -5,14 +5,13 @@ Passwords are only read through hidden prompts and never printed.
 
 from __future__ import annotations
 
-import re
 import sys
 from typing import Callable, List
 
 import click
 import typer
 
-from spectrax.config import load_settings_or_default, write_setup_overlay
+from spectrax.config import load_settings_or_default, normalize_cameras, write_setup_overlay
 from spectrax.credentials import (
     get_admin_password_hash,
     rand_secret,
@@ -22,8 +21,6 @@ from spectrax.credentials import (
     validate_stream_password,
 )
 from spectrax.secrets import LABEL_PUBLISHER, LABEL_VIEWER, SecretsStore
-
-_CAMERA_NAME = re.compile(r"[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*")
 
 _STREAM_PASSWORDS = {
     "2": (
@@ -56,28 +53,8 @@ def require_interactive() -> None:
 
 
 def parse_cameras(value: str) -> List[str]:
-    """Parse comma-separated camera names; a plain ``iphone`` becomes ``video/iphone``.
-
-    The names become MediaMTX paths and URL parts. Recordings are labelled with
-    the last part only, so that part must be unique.
-    """
-    names = [name.strip() for name in value.split(",") if name.strip()]
-    if not names:
-        raise ValueError("Enter at least one camera name.")
-    cameras: List[str] = []
-    seen: set[str] = set()
-    for name in names:
-        if not _CAMERA_NAME.fullmatch(name):
-            raise ValueError(
-                f"Invalid camera name {name!r}: use letters, digits, - and _ "
-                "(with / between parts, e.g. video/front-door)."
-            )
-        label = name.rsplit("/", 1)[-1]
-        if label.lower() in seen:
-            raise ValueError(f"Camera name {label!r} is used twice.")
-        seen.add(label.lower())
-        cameras.append(name if "/" in name else f"video/{name}")
-    return cameras
+    """Parse comma-separated camera names; see ``normalize_cameras`` for the rules."""
+    return normalize_cameras([name.strip() for name in value.split(",") if name.strip()])
 
 
 def _cameras_value(value: str) -> List[str]:

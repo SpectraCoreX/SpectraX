@@ -129,6 +129,8 @@ Notes:
   `video/iphone`). Use it to list a camera's clips: stream ids change on every start.
 - `by_camera` in `/stats/summary` is keyed by stream id, so a camera has one entry per server
   run. Group the entries by their `stream_name` to get totals per camera.
+- `total_size_bytes` in `/stats/summary` is the disk space used by the matching clips and
+  their thumbnails. Missing files count as 0.
 - v1 recording payloads omit server file paths and legacy `file_url`/`thumbnail_url`; fetch
   media through `/api/v1/recordings/{id}/video` and `/thumbnail`.
 - Unknown stream ids return `404` (legacy `/video/jpeg/{id}` returns a placeholder frame).

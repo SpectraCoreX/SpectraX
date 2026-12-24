@@ -328,6 +328,25 @@ def test_v1_summary_names_each_camera(v1_client):
     }
 
 
+def test_v1_summary_size_is_what_the_recordings_use_on_disk(v1_client, tmp_path):
+    def size(**params) -> int:
+        r = v1_client.get("/api/v1/stats/summary", params=params, headers=headers)
+        assert r.status_code == 200, r.text
+        return r.json()["total_size_bytes"]
+
+    headers = _bearer(v1_client, "read")
+    seeded = len(b"fake-mp4") + len(b"fake-jpg")  # clip and thumbnail
+    assert size() == seeded
+
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"x" * 1000)
+    _add_recording(v1_client, "run-2", "front", file_path=str(clip))
+    _add_recording(v1_client, "run-2", "front")  # its file is missing
+    _add_recording(v1_client, "run-2", "front", file_path=str(clip), retained=0)  # cleaned up
+    assert size() == seeded + 1000
+    assert size(stream_id="run-2") == 1000
+
+
 # --- errors ---------------------------------------------------------------
 
 

@@ -12,6 +12,16 @@ logging.basicConfig(level=logging.INFO,
                     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger('video-recorder-api')
 
+# ponytail: one stat() per file and request, a few microseconds each on a local disk.
+# Store the size in the table if recordings move to slow network storage.
+def _size_on_disk(path: Optional[str]) -> int:
+    """File size in bytes; 0 if there is no such file."""
+    try:
+        return os.path.getsize(path) if path else 0
+    except OSError:
+        return 0
+
+
 class RecordingsAPI:
     """API for accessing and managing surveillance recordings database."""
     
@@ -610,9 +620,8 @@ class RecordingsAPI:
                 if rec.get('duration'):
                     total_duration += rec['duration']
                 
-                # File size
-                if rec.get('file_size'):
-                    total_size += rec['file_size']
+                # Size on disk
+                total_size += _size_on_disk(rec['file_path']) + _size_on_disk(rec['thumbnail_path'])
                 
                 # Timestamps
                 timestamp = rec.get('timestamp')

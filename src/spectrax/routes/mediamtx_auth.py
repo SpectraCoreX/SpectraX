@@ -68,6 +68,11 @@ async def mediamtx_auth(
     if allowed:
         return Response(status_code=200)
     logger.info(
-        "MediaMTX auth denied: user=%r ip=%s action=%s", body.user, body.ip, body.action
+        "MediaMTX auth denied: user=%r ip=%s action=%s path=%r camera=%s",
+        body.user,
+        body.ip,
+        body.action,
+        body.path,
+        "known" if body.path in settings.cameras else "unknown",
     )
     return Response(status_code=401)

@@ -48,35 +48,28 @@ def print_urls(
     """Print connection URLs for RTSP/HLS streams without embedding passwords.
 
     Passwords are never printed here. Operators retrieve them via:
-    `surveillance credentials show-stream`
+    `spectrax credentials show-stream`
     """
     for i, path in enumerate(paths):
         if i > 0:
             typer.echo("\n" + "-" * 50 + "\n")
 
         typer.secho(f"\n📹 Stream Path: {path}", fg=typer.colors.YELLOW, bold=True)
-        base_url = f"rtsp://{host}:8554/{path}"
-
         if rtsps:
-            publish_url = f"rtsps://{host}:8322/{path}"
-            typer.secho(
-                "\n📲 Encrypted RTSPS Publishing:", fg=typer.colors.CYAN, bold=True
-            )
-            typer.echo(f"  URL: {publish_url}")
-            typer.echo(f"  User: {creds['publish_user']}")
-            typer.echo("  Pass: (use: surveillance credentials show-stream)")
+            label, url = "Encrypted RTSPS", f"rtsps://{host}:8322/{path}"
         else:
-            typer.secho("\n📲 RTSP Publishing:", fg=typer.colors.CYAN, bold=True)
-            typer.echo(f"  URL: {base_url}")
-            typer.echo(f"  User: {creds['publish_user']}")
-            typer.echo("  Pass: (use: surveillance credentials show-stream)")
+            label, url = "RTSP", f"rtsp://{host}:8554/{path}"
 
-        typer.secho("\n📺 Encrypted RTSPS Viewing:", fg=typer.colors.GREEN, bold=True)
-        view_url = f"rtsps://{host}:8322/{path}"
-        typer.echo(f"  URL: {view_url}")
+        typer.secho(f"\n📲 {label} Publishing:", fg=typer.colors.CYAN, bold=True)
+        typer.echo(f"  URL: {url}")
+        typer.echo(f"  User: {creds['publish_user']}")
+        typer.echo("  Pass: (use: spectrax credentials show-stream)")
+
+        typer.secho(f"\n📺 {label} Viewing:", fg=typer.colors.GREEN, bold=True)
+        typer.echo(f"  URL: {url}")
         typer.echo(f"  User: {creds['read_user']}")
-        typer.echo("  Pass: (use: surveillance credentials show-stream)")
-        typer.echo(f"  • VLC: File > Open Network > {view_url}")
+        typer.echo("  Pass: (use: spectrax credentials show-stream)")
+        typer.echo(f"  • VLC: File > Open Network > {url}")
         typer.echo(
             "  • OBS: Sources > + > Media Source > uncheck local file > paste URL"
         )
@@ -85,16 +78,7 @@ def print_urls(
         hls_url = f"http://{host}:8888/{path}/index.m3u8"
         typer.echo(f"  URL: {hls_url}")
         typer.echo(f"  Auth user: {creds['read_user']}")
-        typer.echo("  Auth pass: (use: surveillance credentials show-stream)")
-
-        typer.secho(
-            "\n🎥 Unencrypted RTSP Connection Settings:",
-            fg=typer.colors.GREEN,
-            bold=True,
-        )
-        typer.echo(f"   URL: {base_url}")
-        typer.echo(f"   Username: {creds['publish_user']}")
-        typer.echo("   Password: (use: surveillance credentials show-stream)")
+        typer.echo("  Auth pass: (use: spectrax credentials show-stream)")
 
 
 def show_stream_credentials(store: SecretsStore, force: bool = False) -> None:

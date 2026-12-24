@@ -122,3 +122,25 @@ def test_denial_log_has_no_password(app, creds, caplog):
     _ask(app, creds["read_user"], "wrong-password-XYZ", "publish")
     assert "wrong-password-XYZ" not in caplog.text
     assert creds["read_user"] in caplog.text and "publish" in caplog.text
+
+
+@pytest.mark.parametrize("path, camera", [(CAM, "known"), ("video/typo", "unknown")])
+def test_denial_log_names_path_and_whether_camera_is_known(app, creds, caplog, path, camera):
+    caplog.set_level("INFO", logger="spectrax.mediamtx_auth")
+    r = _ask(
+        app, creds["read_user"], "wrong-password-XYZ", "read", path=path, query="token=query-XYZ"
+    )
+    assert r.status_code == 401
+    assert r.content == b""
+    assert f"action=read path={path!r} camera={camera}" in caplog.text
+    assert "wrong-password-XYZ" not in caplog.text
+    assert "query-XYZ" not in caplog.text
+
+
+def test_denial_log_escapes_newline_in_path(app, creds, caplog):
+    caplog.set_level("INFO", logger="spectrax.mediamtx_auth")
+    path = "x\nMediaMTX auth denied: forged"
+    assert _ask(app, creds["read_user"], "nope", "read", path=path).status_code == 401
+    [record] = [r for r in caplog.records if r.name == "spectrax.mediamtx_auth"]
+    assert "\n" not in record.getMessage()
+    assert repr(path) in record.getMessage()

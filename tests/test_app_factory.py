@@ -24,7 +24,7 @@ def test_create_app_unauthenticated_401(test_recordings_dir, test_db_path):
         admin_password="test-password-123",
     )
     with TestClient(app) as client:
-        r = client.get("/api/recordings")
+        r = client.get("/api/v1/recordings")
         assert r.status_code == 401
     api.close()
 
@@ -58,15 +58,3 @@ def test_two_apps_isolated_state(test_recordings_dir, temp_dir):
     assert app1.state.login_attempts is not app2.state.login_attempts
     api1.close()
     api2.close()
-
-
-def test_no_set_detector_manager_in_routes():
-    import spectrax.routes.video as video
-    import spectrax.routes.files as files
-    import spectrax.routes.recordings as rec
-    import spectrax.routes.statistics as stats
-
-    assert not hasattr(video, "set_detector_manager")
-    assert not hasattr(files, "set_recordings_directory")
-    assert not hasattr(rec, "set_recordings_api")
-    assert not hasattr(stats, "set_recordings_api")

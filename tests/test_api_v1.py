@@ -1,4 +1,4 @@
-"""/api/v1 module contract: auth, response models, error envelope, legacy parity.
+"""/api/v1 module contract: auth, response models, error envelope.
 
 Runs in the slim web-test env: fakes stand in for the detector manager, and
 a real ``RecordingsAPI`` sits on a temp SQLite file. No cv2/torch imports.
@@ -38,26 +38,13 @@ _STATUS = {
 }
 
 
-class FakeDetector:
-    source_url = "rtsps://user:pass@host:8554/cam1"
-
-    def get_name(self) -> str:
-        return "cam1"
-
-    def _mask_credentials(self, url: str) -> str:
-        return "rtsps://***@host:8554/cam1"
-
-
 class FakeDetectorManager:
     """Minimal stand-in for ``DetectorManager`` (no cv2)."""
 
     default_detector_id = "cam1"
 
     def get_detector(self, detector_id: Optional[str] = None) -> Any:
-        return FakeDetector() if detector_id in (None, "cam1") else None
-
-    def get_all_detectors(self) -> dict[str, Any]:
-        return {"cam1": FakeDetector()}
+        return object() if detector_id in (None, "cam1") else None
 
     def get_detector_status(self, detector_id: Optional[str] = None) -> dict:
         if detector_id is not None:
@@ -199,7 +186,6 @@ def test_v1_login_is_public_and_sets_session(v1_client):
     assert r.status_code == 200
     LoginResponse.model_validate(r.json())
     assert v1_client.get("/api/v1/streams").status_code == 200
-    assert v1_client.get("/api/streams").status_code == 200  # same cookie on legacy
 
 
 def test_v1_login_wrong_password_envelope(v1_client):
@@ -382,42 +368,6 @@ def test_v1_503_envelope_without_detector(v1_client):
     _assert_envelope(r.json(), "service_unavailable")
 
 
-# --- legacy parity --------------------------------------------------------
-
-
-def test_legacy_errors_keep_detail_shape(v1_client):
-    assert v1_client.get("/api/recordings").json() == {"detail": "Authentication required"}
-    headers = _bearer(v1_client, "read")
-    r = v1_client.get("/api/recordings/999", headers=headers)
-    assert r.status_code == 404
-    assert r.json() == {"detail": "Recording 999 not found"}
-    r = v1_client.get("/api/recordings?limit=0", headers=headers)
-    assert r.status_code == 422
-    assert "detail" in r.json()
-
-
-def test_legacy_routes_still_work(v1_client):
-    headers = _bearer(v1_client, "read")
-    streams = v1_client.get("/api/streams", headers=headers).json()["streams"]
-    assert streams[0]["name"] == "cam1" and "id" not in streams[0]
-    assert streams[0]["recording_stats"]["recording_count"] == 1
-    feeds = v1_client.get("/feeds", headers=headers).json()
-    assert feeds["default"] == "cam1"
-    assert v1_client.get("/status", headers=headers).json()["cam1"]["running"] is True
-    rec = v1_client.get("/api/recordings/1", headers=headers).json()
-    assert rec["file_url"] == "/recordings/cam1_clip.mp4"
-    assert v1_client.get(rec["file_url"], headers=headers).status_code == 200
-    for path in (
-        "/api/recordings",
-        "/api/recordings/stats",
-        "/api/alerts",
-        "/api/stats/objects",
-        "/api/stats/times",
-        "/video/jpeg/cam1",
-    ):
-        assert v1_client.get(path, headers=headers).status_code == 200, path
-
-
 def test_v1_server_error_envelope_has_no_leak(v1_client, monkeypatch, test_recordings_dir):
     def boom(self, **kwargs):
         raise RuntimeError(f"sqlite failed at {test_recordings_dir}/secret.db")
@@ -461,22 +411,10 @@ def test_v1_database_failure_is_a_500_not_an_empty_result(broken_db_client, capl
     assert "no such table" in caplog.text  # the details are only in the log
 
 
-@pytest.mark.parametrize(
-    "path",
-    ["/api/recordings", "/api/recordings/1", "/api/recordings/stats", "/api/alerts",
-     "/api/stats/objects", "/api/stats/times"],
-)
-def test_legacy_database_failure_is_a_500(broken_db_client, path):
-    r = broken_db_client.get(path)
-    assert r.status_code == 500
-    assert r.json() == {"detail": "Internal server error"}
-
-
 def test_live_streams_survive_a_database_failure(broken_db_client):
-    for path in ("/api/v1/streams", "/api/streams"):
-        r = broken_db_client.get(path)
-        assert r.status_code == 200, path
-        assert r.json()["streams"][0]["recording_stats"] is None  # unknown, not zero
+    r = broken_db_client.get("/api/v1/streams")
+    assert r.status_code == 200
+    assert r.json()["streams"][0]["recording_stats"] is None  # unknown, not zero
     assert broken_db_client.get("/api/v1/streams/cam1").json()["recording_stats"] is None
 
 

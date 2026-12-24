@@ -44,10 +44,6 @@ def get_detector_manager(request: Request) -> Any:
     return manager
 
 
-def get_detector_manager_optional(request: Request) -> Optional[Any]:
-    return getattr(request.app.state, "detector_manager", None)
-
-
 def get_event_bus(request: Request) -> Any:
     bus = getattr(request.app.state, "event_bus", None)
     if bus is None:

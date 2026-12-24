@@ -18,7 +18,6 @@ dependencies = [
     "keyring==25.6.0",
     "fastapi==0.115.12",
     "uvicorn==0.34.2",
-    "Jinja2==3.1.6",
     "starlette==0.46.2",
     "itsdangerous==2.2.0",
     "argon2-cffi==23.1.0",
@@ -60,9 +59,10 @@ surveillance = "spectrax.cli:app"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+namespaces = false  # directories in web/ are data, not packages
 
 [tool.setuptools.package-data]
-spectrax = ["templates/*.html"]
+spectrax = ["web/**/*"]
 
 [tool.ruff]
 target-version = "py311"

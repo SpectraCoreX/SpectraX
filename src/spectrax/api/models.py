@@ -1,6 +1,6 @@
 """Pydantic response models for the ``/api/v1`` contract.
 
-Fields not listed here (server file paths, legacy ``file_url``) are dropped
+Fields not listed here (such as server file paths) are dropped
 from v1 responses by FastAPI's ``response_model`` filtering. Additive changes
 are free; renames or removals need ``/api/v2``.
 """

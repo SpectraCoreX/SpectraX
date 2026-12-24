@@ -87,7 +87,8 @@ def test_non_loopback_peer_forbidden_with_valid_credentials(app, creds, peer):
 
 def test_non_loopback_forbidden_even_with_admin_session(app, creds):
     with TestClient(app, client=("192.168.1.20", 50000)) as c:
-        assert c.post("/auth/login", json={"password": "test-password-123"}).status_code == 200
+        r = c.post("/api/v1/auth/login", json={"password": "test-password-123"})
+        assert r.status_code == 200
         body = {"user": creds["read_user"], "password": creds["read_pass"],
                 "action": "read", "path": CAM}
         assert c.post(URL, json=body).status_code == 403

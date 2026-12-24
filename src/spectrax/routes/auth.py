@@ -1,8 +1,8 @@
-"""Authentication routes: login / logout (session cookie)."""
+"""Login and logout handlers (session cookie), registered by ``v1.py``."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from spectrax import credentials as creds_mod
@@ -16,8 +16,6 @@ from spectrax.auth_gate import (
     set_session_cookie,
 )
 from spectrax.secrets import SecretsStore
-
-router = APIRouter(prefix="/auth", tags=["authentication"])
 
 
 class LoginRequest(BaseModel):
@@ -33,7 +31,6 @@ class LoginResponse(BaseModel):
     scope: str = "admin"
 
 
-@router.post("/login", response_model=LoginResponse)
 async def login(
     body: LoginRequest,
     request: Request,
@@ -62,7 +59,6 @@ async def login(
     return LoginResponse(authenticated=True, scope="admin")
 
 
-@router.post("/logout")
 async def logout(response: Response):
     """Clear the session cookie."""
     clear_session_cookie(response)

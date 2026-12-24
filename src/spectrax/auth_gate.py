@@ -17,6 +17,7 @@ import secrets
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
+from urllib.parse import quote
 
 from fastapi import HTTPException, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -36,14 +37,17 @@ LOGIN_RATE_WINDOW = 60  # seconds
 
 # Paths that do not require authentication
 PUBLIC_PATHS = frozenset({
-    "/auth/login",
-    "/auth/logout",
     "/api/v1/auth/login",
     "/login",
+    "/login/",
+    "/favicon.ico",
     "/docs",
+    "/docs/oauth2-redirect",
     "/openapi.json",
     "/redoc",
 })
+# Scripts, styles and fonts of the dashboard, which the login page needs
+PUBLIC_ASSETS = "/_next/"
 
 # MediaMTX auth callback: loopback peers only, no session/bearer (routes/mediamtx_auth.py)
 MEDIAMTX_AUTH_PATH = "/internal/mediamtx-auth"
@@ -200,12 +204,7 @@ def clear_session_cookie(response: Response) -> None:
 
 def is_public_path(path: str) -> bool:
     """Return True if path may be accessed without auth."""
-    if path in PUBLIC_PATHS:
-        return True
-    # Static-ish openapi assets under /docs
-    if path.startswith("/docs/") or path.startswith("/redoc"):
-        return True
-    return False
+    return path in PUBLIC_PATHS or path.startswith(PUBLIC_ASSETS)
 
 
 def is_loopback_peer(request: Request) -> bool:
@@ -224,20 +223,24 @@ def wants_html(request: Request) -> bool:
     accept = (request.headers.get("accept") or "").lower()
     if "text/html" in accept and "application/json" not in accept.split(",")[0]:
         return True
-    # Page routes without Accept still often navigated by browser
-    if request.method == "GET" and (
-        path_is_page(request.url.path)
-    ):
-        return True
-    return False
+    # Every dashboard page has an address with a trailing slash
+    return request.scope["path"].endswith("/")
 
 
-def path_is_page(path: str) -> bool:
-    return path in ("/", "/recordings.html", "/login")
+def _login_redirect(request: Request) -> RedirectResponse:
+    """Send a browser to the login page, which returns to ``next`` afterwards."""
+    target = quote(request.scope["path"])
+    if query := request.scope["query_string"].decode("latin-1"):
+        target += f"?{query}"
+    return RedirectResponse(
+        f"/login/?next={quote(target, safe='')}",
+        status_code=303,
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 def _unauthorized(path: str, message: str) -> JSONResponse:
-    """401 in the v1 error envelope, or the legacy ``detail`` shape."""
+    """401 in the v1 error envelope, or FastAPI's ``detail`` shape elsewhere."""
     if is_v1_path(path):
         return error_response(401, message)
     return JSONResponse(status_code=401, content={"detail": message})
@@ -247,7 +250,9 @@ class AuthMiddleware(BaseHTTPMiddleware):
     """Reject unauthenticated requests except public auth/login routes."""
 
     async def dispatch(self, request: Request, call_next: Callable):
-        path = request.url.path
+        # Not request.url.path: that is parsed from a URL that includes the Host header, so
+        # it can differ from the path that is routed.
+        path = request.scope["path"]
         if path == MEDIAMTX_AUTH_PATH:
             if not is_loopback_peer(request):
                 return JSONResponse(status_code=403, content={"detail": "Forbidden"})
@@ -262,7 +267,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
             if auth_header.lower().startswith("bearer "):
                 return _unauthorized(path, "Invalid or revoked API key")
             if wants_html(request) and request.method == "GET" and not is_v1_path(path):
-                return RedirectResponse(url="/login", status_code=303)
+                return _login_redirect(request)
             return _unauthorized(path, "Authentication required")
 
         request.state.principal = principal

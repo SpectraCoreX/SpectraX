@@ -410,9 +410,9 @@ def test_password_change_in_another_process_signs_browsers_out(tmp_path):
     )
     with TestClient(app) as client:
         login = {"password": PASSWORD}
-        assert client.post("/auth/login", json=login).status_code == 200
+        assert client.post("/api/v1/auth/login", json=login).status_code == 200
         assert client.get("/api/v1/system/health").status_code == 200
         creds.set_admin_password(cli_store, NEW_PASSWORD)
         assert client.get("/api/v1/system/health").status_code == 401
-        assert client.post("/auth/login", json=login).status_code == 401
-        assert client.post("/auth/login", json={"password": NEW_PASSWORD}).status_code == 200
+        assert client.post("/api/v1/auth/login", json=login).status_code == 401
+        assert client.post("/api/v1/auth/login", json={"password": NEW_PASSWORD}).status_code == 200

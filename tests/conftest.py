@@ -119,7 +119,7 @@ def api_client(test_recordings_dir, test_db_path) -> Generator:
         admin_password="test-password-123",
     )
     with TestClient(app) as client:
-        r = client.post("/auth/login", json={"password": "test-password-123"})
+        r = client.post("/api/v1/auth/login", json={"password": "test-password-123"})
         assert r.status_code == 200
         yield client
 

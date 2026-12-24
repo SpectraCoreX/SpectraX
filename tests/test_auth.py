@@ -54,9 +54,9 @@ def auth_env(test_recordings_dir, test_db_path):
 def test_unauthenticated_api_returns_401(auth_env):
     client, _ = auth_env
     for path in (
-        "/api/recordings",
-        "/video/stream",
-        "/video/jpeg/cam1",
+        "/api/v1/recordings",
+        "/api/v1/streams/cam1/live.mjpeg",
+        "/api/v1/streams/cam1/snapshot.jpg",
     ):
         r = client.get(path)
         assert r.status_code == 401, path
@@ -64,19 +64,19 @@ def test_unauthenticated_api_returns_401(auth_env):
 
 def test_login_success_sets_httponly_cookie(auth_env):
     client, _ = auth_env
-    r = client.post("/auth/login", json={"password": "correct-horse-battery"})
+    r = client.post("/api/v1/auth/login", json={"password": "correct-horse-battery"})
     assert r.status_code == 200
     assert r.json()["authenticated"] is True
     cookie = r.cookies.get(COOKIE_NAME)
     assert cookie
     # Subsequent request works
-    r2 = client.get("/api/recordings")
+    r2 = client.get("/api/v1/recordings")
     assert r2.status_code == 200
 
 
 def test_login_wrong_password(auth_env):
     client, _ = auth_env
-    r = client.post("/auth/login", json={"password": "wrong-password"})
+    r = client.post("/api/v1/auth/login", json={"password": "wrong-password"})
     assert r.status_code == 401
 
 
@@ -89,7 +89,7 @@ def test_login_503_when_admin_unset(test_recordings_dir, test_db_path):
         admin_password=None,
     )
     with TestClient(app) as client:
-        r = client.post("/auth/login", json={"password": "anything-long"})
+        r = client.post("/api/v1/auth/login", json={"password": "anything-long"})
         assert r.status_code == 503
     api.close()
 
@@ -97,25 +97,26 @@ def test_login_503_when_admin_unset(test_recordings_dir, test_db_path):
 def test_login_rate_limit(auth_env):
     client, _ = auth_env
     for _ in range(LOGIN_RATE_LIMIT):
-        r = client.post("/auth/login", json={"password": "wrong-password-xx"})
+        r = client.post("/api/v1/auth/login", json={"password": "wrong-password-xx"})
         assert r.status_code == 401
-    r = client.post("/auth/login", json={"password": "wrong-password-xx"})
+    r = client.post("/api/v1/auth/login", json={"password": "wrong-password-xx"})
     assert r.status_code == 429
 
 
 def test_logout_clears_session(auth_env):
     client, _ = auth_env
-    assert client.post("/auth/login", json={"password": "correct-horse-battery"}).status_code == 200
-    assert client.get("/api/recordings").status_code == 200
-    assert client.post("/auth/logout").status_code == 200
-    assert client.get("/api/recordings").status_code == 401
+    r = client.post("/api/v1/auth/login", json={"password": "correct-horse-battery"})
+    assert r.status_code == 200
+    assert client.get("/api/v1/recordings").status_code == 200
+    assert client.post("/api/v1/auth/logout").status_code == 200
+    assert client.get("/api/v1/recordings").status_code == 401
 
 
 def test_bearer_read_key(auth_env):
     client, _ = auth_env
     raw = creds_mod.create_api_key(client.app.state.secrets, "reader", scope="read")
     r = client.get(
-        "/api/recordings",
+        "/api/v1/recordings",
         headers={"Authorization": f"Bearer {raw}"},
     )
     assert r.status_code == 200
@@ -125,7 +126,7 @@ def test_bearer_read_cannot_delete(auth_env):
     client, _ = auth_env
     raw = creds_mod.create_api_key(client.app.state.secrets, "reader", scope="read")
     r = client.delete(
-        "/api/recordings/1",
+        "/api/v1/recordings/1",
         headers={"Authorization": f"Bearer {raw}"},
     )
     assert r.status_code == 403
@@ -135,7 +136,7 @@ def test_bearer_admin_can_delete_missing(auth_env):
     client, _ = auth_env
     raw = creds_mod.create_api_key(client.app.state.secrets, "admin-key", scope="admin")
     r = client.delete(
-        "/api/recordings/99999",
+        "/api/v1/recordings/99999",
         headers={"Authorization": f"Bearer {raw}"},
     )
     # Admin authenticated; missing id → 404
@@ -150,7 +151,7 @@ def test_revoked_key_rejected(auth_env):
     kid = keys[-1]["id"]
     assert creds_mod.revoke_api_key(store, kid)
     r = client.get(
-        "/api/recordings",
+        "/api/v1/recordings",
         headers={"Authorization": f"Bearer {raw}"},
     )
     assert r.status_code == 401
@@ -159,13 +160,13 @@ def test_revoked_key_rejected(auth_env):
 def test_tampered_cookie_rejected(auth_env):
     client, _ = auth_env
     client.cookies.set(COOKIE_NAME, "not-a-valid-signature")
-    r = client.get("/api/recordings")
+    r = client.get("/api/v1/recordings")
     assert r.status_code == 401
 
 
 def test_login_page_public(auth_env):
     client, _ = auth_env
-    r = client.get("/login")
+    r = client.get("/login/")
     assert r.status_code == 200
 
 

@@ -51,14 +51,10 @@ jaraco-context==6.1.2
     # via keyring
 jaraco-functools==4.6.0
     # via keyring
-jinja2==3.1.6
-    # via spectrax (pyproject.toml)
 keyring==25.6.0
     # via spectrax (pyproject.toml)
 markdown-it-py==4.2.0
     # via rich
-markupsafe==3.0.3
-    # via jinja2
 mdurl==0.1.2
     # via markdown-it-py
 more-itertools==11.1.0

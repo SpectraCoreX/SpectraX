@@ -1,2 +1,4 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# Built dashboard (scripts/build_dashboard.sh): keep bytes as built, hide from diffs
+src/spectrax/web/** -text -diff linguist-generated

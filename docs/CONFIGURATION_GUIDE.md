@@ -1,6 +1,6 @@
 # SpectraX Configuration Guide
 
-**Updated:** 2026-08-10 (Phase 0–2)  
+**Updated:** 2026-12-24  
 **Config file:** `config/spectrax.yml`
 
 Secrets (admin password, API keys, MediaMTX stream passwords, session signing key)
@@ -11,9 +11,21 @@ default, or a mode-0600 file under `$SPECTRAX_STATE_DIR` on headless Linux).
 
 ## Quick start
 
-1. Edit `config/spectrax.yml`
-2. `spectrax admin set-password`
-3. `spectrax serve --config config/spectrax.yml`
+Run `spectrax`. The first run in a terminal asks for the dashboard password, camera names
+and network access, then starts. `spectrax setup` asks again. `spectrax serve` never asks.
+
+### Which file wins
+
+From weakest to strongest:
+
+1. `config/spectrax.yml`
+2. `$SPECTRAX_STATE_DIR/setup.yml`, written by `spectrax setup`. It holds only `cameras`
+   and `network.bind`.
+3. `SPECTRAX_*` environment variables
+
+With `--config FILE`, that file replaces 1 and 2. Startup and `spectrax doctor` print the
+files in use. If a camera edit in `config/spectrax.yml` has no effect, `setup.yml`
+overrides it: run `spectrax setup` again or delete `setup.yml`.
 
 Env overrides: nested keys with `SPECTRAX_` + `__`, e.g.:
 
@@ -34,7 +46,9 @@ cameras:
   - video/backyard
 ```
 
-Logical MediaMTX path names. Each becomes an RTSP/RTSPS/HLS path.
+Logical MediaMTX path names. Each becomes an RTSP/RTSPS/HLS path. The part after the last
+`/` labels recordings, so keep it unique. `spectrax setup` accepts letters, digits, `-`,
+`_` and `/`, and turns a plain `iphone` into `video/iphone`.
 
 ---
 
@@ -187,11 +201,23 @@ Generated config when managed: `$SPECTRAX_STATE_DIR/mediamtx.yml`.
 
 | Secret | How to manage |
 |--------|----------------|
-| Admin dashboard password | `spectrax admin set-password` |
+| Admin dashboard password | `spectrax credentials edit` or `spectrax admin set-password` |
 | API keys | `spectrax apikey create\|list\|revoke` |
-| MediaMTX publisher/viewer | Auto-generated; reveal with `spectrax credentials show-stream` |
+| MediaMTX publisher/viewer | Auto-generated; reveal with `spectrax credentials show-stream`, change with `spectrax credentials edit` |
 | Session signing key | Auto-generated in secrets store |
 | Wipe all | `spectrax reset` |
+
+What a password change does to a running server:
+
+| Password | Effect |
+|----------|--------|
+| Dashboard | Immediate. Every browser has to sign in again. API keys keep working |
+| Camera (`publisher`) | Immediate for new connections. A camera already streaming stays connected until it reconnects |
+| Viewer (`viewer`) | Immediate for new connections. Restart SpectraX, because its detector keeps the old password |
+
+Stream passwords are 8 to 40 characters: unaccented letters, digits and symbols, without
+spaces or colons (MediaMTX rejects a colon). Percent-encode symbols such as `@` or `/` when
+you put the password in a URL.
 
 Backends:
 

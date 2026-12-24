@@ -58,6 +58,29 @@ def test_build_viewer_rtsp_urls_plain():
     assert len(urls) == 2
 
 
+def test_viewer_password_is_percent_encoded():
+    from urllib.parse import unquote, urlsplit
+
+    password = "p@s:s/w%r#d?&+"
+    settings = SpectraXSettings(cameras=["video/cam1"])
+    (url,) = build_viewer_rtsp_urls(settings, {"read_user": "viewer", "read_pass": password})
+    parts = urlsplit(url)
+    assert (parts.hostname, parts.port, parts.path) == ("127.0.0.1", 8322, "/video/cam1")
+    assert unquote(parts.password) == password
+
+
+def test_detector_masks_and_names_url_with_special_password():
+    detector_mod = pytest.importorskip("spectrax.detection.detector")
+    settings = SpectraXSettings(cameras=["video/cam1"])
+    (url,) = build_viewer_rtsp_urls(
+        settings, {"read_user": "viewer", "read_pass": "p@s:s/w%r#d?"}
+    )
+    detector = detector_mod.RTSPObjectDetector.__new__(detector_mod.RTSPObjectDetector)
+    detector.source_url = url
+    assert detector.get_name() == "cam1"
+    assert detector._mask_credentials(url) == "rtsps://***:***@127.0.0.1:8322/video/cam1"
+
+
 @pytest.mark.parametrize(
     ("bind", "host"),
     [("0.0.0.0", "127.0.0.1"), ("127.0.0.1", "127.0.0.1"), ("::", "[::1]"), ("::1", "[::1]")],

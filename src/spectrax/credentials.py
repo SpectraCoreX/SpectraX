@@ -8,6 +8,7 @@ with :func:`~spectrax.secrets.select_secrets_store`.
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import uuid
 from datetime import datetime, timezone
@@ -84,11 +85,40 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
-def set_admin_password(store: SecretsStore, password: str) -> None:
-    """Store argon2 hash of the admin dashboard password."""
+def validate_admin_password(password: str) -> None:
+    """Raise ValueError if the dashboard password is too short."""
     if not password or len(password) < 8:
         raise ValueError("Admin password must be at least 8 characters")
+
+
+def set_admin_password(store: SecretsStore, password: str) -> None:
+    """Store argon2 hash of the admin dashboard password and end browser sessions."""
+    validate_admin_password(password)
     store.set(LABEL_ADMIN_HASH, hash_password(password))
+    # A new signing key invalidates every session cookie signed with the old one.
+    store.set(LABEL_SESSION_KEY, secrets.token_urlsafe(32))
+
+
+def validate_stream_password(password: str) -> None:
+    """Raise ValueError unless RTSP clients can carry this stream password.
+
+    FFmpeg cuts the ``user:password`` part of a URL at 127 bytes. 40 characters
+    fit even when percent-encoding makes each one three bytes long. MediaMTX
+    rejects RTSP logins whose password contains a colon, encoded or not.
+    """
+    if not re.fullmatch(r"[!-9;-~]{8,40}", password):
+        raise ValueError(
+            "Stream password must be 8 to 40 characters: "
+            "unaccented letters, digits and symbols, but no spaces or colons"
+        )
+
+
+def set_stream_password(store: SecretsStore, label: str, password: str) -> None:
+    """Replace the publisher or viewer stream password."""
+    if label not in (LABEL_PUBLISHER, LABEL_VIEWER):
+        raise ValueError(f"Not a stream credential: {label}")
+    validate_stream_password(password)
+    store.set(label, password)
 
 
 def get_admin_password_hash(store: SecretsStore) -> Optional[str]:

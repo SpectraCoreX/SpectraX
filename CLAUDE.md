@@ -30,6 +30,8 @@ pip install -e ".[web-test,dev]"
 MediaMTX must be on `PATH` (`brew install mediamtx`); the launcher hard-fails without it.
 Config lives in `config/spectrax.yml`; any field can be overridden with a
 `SPECTRAX_` env var using `__` for nesting (e.g. `SPECTRAX_NETWORK__BIND=0.0.0.0`).
+`spectrax setup` never edits that file: it writes `cameras` and `network.bind` to
+`state_dir()/setup.yml`, merged over it unless `--config` is given. Env vars win over both.
 Two more env vars: `SPECTRAX_STATE_DIR` (runtime state; default
 `~/Library/Application Support/spectrax` on macOS, `~/.local/share/spectrax`
 elsewhere) and `SPECTRAX_SECRETS_BACKEND` (`auto` | `keyring` | `file`).
@@ -43,14 +45,15 @@ Never put them in the config file. `spectrax reset` wipes them.
 From the repo root after editable install:
 
 ```bash
-./scripts/surveillance.sh serve       # start from config/spectrax.yml
-spectrax serve --config config/spectrax.yml
+spectrax                              # first-run setup if needed (TTY only), then serve
+spectrax serve                        # start, never prompts (systemd uses it with --config)
+./scripts/surveillance.sh serve       # same, activates the venv first
 spectrax doctor
 surveillance serve                    # temporary alias for spectrax
 ```
 
-The CLI is Typer (`src/spectrax/cli.py`): `serve`, `doctor`, `reset`, `admin`,
-`apikey`, `credentials`. Deprecated aliases: `config`, `start`, `quick`.
+The CLI is Typer (`src/spectrax/cli.py`; prompts live in `interactive.py`): `serve`,
+`setup`, `doctor`, `reset`, `admin`, `apikey`, `credentials`. Deprecated aliases: `config`, `start`, `quick`.
 Removed: `run`, `detect`.
 
 ## Testing
@@ -114,6 +117,10 @@ Never commit directly to `main`.
   or `::` — a specific LAN IP is rejected. MediaMTX listeners bind to the same
   address. Detectors' first RTSP attempt can fail until uvicorn is serving; the
   capture loop's reconnect covers it.
+- **Passwords changed by the CLI reach a running server** because the secrets stores read
+  their backend on every call; do not cache values. The exception is the viewer password,
+  which detectors hold in their URL until a restart. `set_admin_password` also rotates the
+  session signing key. Stream passwords cannot contain `:` (MediaMTX rejects them).
 - **Path helpers** for config/models/TLS live in `spectrax.paths` — do not
   reintroduce `Path(__file__).parent.parent / "config"`.
 - **`/api/v1` is the module contract** (`routes/v1.py`, models in `api/models.py`).

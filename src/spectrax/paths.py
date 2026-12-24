@@ -42,6 +42,11 @@ def default_config_path() -> Path:
     return project_root() / "config" / "spectrax.yml"
 
 
+def setup_overlay_path() -> Path:
+    """Answers saved by ``spectrax setup``, layered over the default config."""
+    return state_dir() / "setup.yml"
+
+
 def default_tls_paths() -> Tuple[Path, Path]:
     """Default MediaMTX TLS key/cert paths at the project root."""
     root = project_root()

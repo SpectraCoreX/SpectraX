@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, field_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 from .constants import DEFAULT_PATHS
-from .paths import default_config_path
+from .paths import default_config_path, setup_overlay_path
 
 
 # ---------------------------------------------------------------------------
@@ -253,6 +253,27 @@ class SpectraXSettings(BaseSettings):
         return env_settings, init_settings, dotenv_settings, file_secret_settings
 
 
+def _read_yaml(path: Path) -> Dict[str, Any]:
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Config file not found: {path}")
+    with open(path, encoding="utf-8") as f:
+        loaded = yaml.safe_load(f) or {}
+    if not isinstance(loaded, dict):
+        raise ValueError(f"Config root must be a mapping: {path}")
+    return loaded
+
+
+def _deep_merge(base: Dict[str, Any], over: Dict[str, Any]) -> Dict[str, Any]:
+    """Return base updated with over; nested mappings merge, other values replace."""
+    merged = dict(base)
+    for key, value in over.items():
+        old = merged.get(key)
+        both_maps = isinstance(old, dict) and isinstance(value, dict)
+        merged[key] = _deep_merge(old, value) if both_maps else value
+    return merged
+
+
 def load_settings(path: Path | None = None) -> SpectraXSettings:
     """Load settings from YAML (optional) with env overrides.
 
@@ -260,24 +281,35 @@ def load_settings(path: Path | None = None) -> SpectraXSettings:
         path: Config file path. ``None`` uses defaults only (+ env).
               Explicit missing path raises ``FileNotFoundError``.
     """
-    data: Dict[str, Any] = {}
+    return SpectraXSettings(**(_read_yaml(path) if path is not None else {}))
+
+
+def config_files(path: Path | None = None) -> List[Path]:
+    """Config files in effect, later ones winning (env vars still win over all).
+
+    An explicit path stands alone. Otherwise: the default config, then the
+    answers saved by ``spectrax setup``; each only if present.
+    """
     if path is not None:
-        path = Path(path)
-        if not path.is_file():
-            raise FileNotFoundError(f"Config file not found: {path}")
-        with open(path, encoding="utf-8") as f:
-            loaded = yaml.safe_load(f) or {}
-        if not isinstance(loaded, dict):
-            raise ValueError(f"Config root must be a mapping: {path}")
-        data = loaded
-    return SpectraXSettings(**data)
+        return [Path(path)]
+    return [p for p in (default_config_path(), setup_overlay_path()) if p.is_file()]
 
 
 def load_settings_or_default(path: Path | None = None) -> SpectraXSettings:
-    """Load settings; if path is None, try default_config_path() when present."""
-    if path is not None:
-        return load_settings(path)
-    default = default_config_path()
-    if default.is_file():
-        return load_settings(default)
-    return load_settings(None)
+    """Load and merge ``config_files(path)``, with env overrides."""
+    data: Dict[str, Any] = {}
+    for file in config_files(path):
+        data = _deep_merge(data, _read_yaml(file))
+    return SpectraXSettings(**data)
+
+
+def write_setup_overlay(cameras: List[str], bind: str) -> Path:
+    """Save the ``spectrax setup`` answers. The commented default config stays as is."""
+    path = setup_overlay_path()
+    path.write_text(
+        "# Written by `spectrax setup`, which replaces this file.\n"
+        "# Overrides config/spectrax.yml unless --config is given.\n"
+        + yaml.safe_dump({"cameras": cameras, "network": {"bind": bind}}),
+        encoding="utf-8",
+    )
+    return path

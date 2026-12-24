@@ -1,4 +1,6 @@
-"""Thin Typer CLI: serve, apikey, admin, reset, doctor, credentials.
+"""Thin Typer CLI: serve, setup, apikey, admin, reset, doctor, credentials.
+
+Bare ``spectrax`` runs setup when needed, then serve.
 
 Deprecated aliases: config, start, quick → serve.
 Removed: run, detect (use serve).
@@ -10,51 +12,79 @@ import os
 import shutil
 import sys
 from pathlib import Path
-from typing import List, Optional
+from typing import Annotated, List, Optional
 
 import typer
 
+from spectrax import interactive
 from spectrax.credentials import (
     create_api_key,
+    get_admin_password_hash,
     list_api_keys,
     reset_creds,
     revoke_api_key,
     set_admin_password,
 )
-from spectrax.paths import default_config_path, state_dir
+from spectrax.paths import setup_overlay_path, state_dir
 from spectrax.secrets import select_secrets_store
 from spectrax.utils import show_stream_credentials
 
 app = typer.Typer(add_completion=False, help="SpectraX surveillance core")
 admin_app = typer.Typer(help="Admin dashboard password management")
 apikey_app = typer.Typer(help="API key management for machine clients")
-credentials_app = typer.Typer(help="Reveal stream credentials (TTY)")
+credentials_app = typer.Typer(help="Change passwords, reveal stream credentials (TTY)")
 app.add_typer(admin_app, name="admin")
 app.add_typer(apikey_app, name="apikey")
 app.add_typer(credentials_app, name="credentials")
 
 
 def _load_settings(config_file: Optional[Path]):
-    from spectrax.config import load_settings, load_settings_or_default
+    """Print which config files are in effect, then load them."""
+    from spectrax.config import config_files, load_settings_or_default
 
-    if config_file is not None:
-        return load_settings(Path(config_file))
-    return load_settings_or_default()
+    files = config_files(config_file)
+    typer.echo("Config files:" if files else "Config files: none (built-in defaults)")
+    for file in files:
+        from_setup = config_file is None and file == setup_overlay_path()
+        note = "  (from 'spectrax setup', overrides the file above)" if from_setup else ""
+        typer.echo(f"  {file}{note}")
+    return load_settings_or_default(config_file)
+
+
+@app.callback(invoke_without_command=True)
+def main(ctx: typer.Context):
+    """SpectraX surveillance core. Without a command: set up if needed, then start."""
+    if ctx.invoked_subcommand is not None:
+        return
+    if interactive.is_interactive():
+        store = select_secrets_store()
+        if not get_admin_password_hash(store):
+            interactive.run_setup(store)
+    serve()
 
 
 @app.command()
+def setup():
+    """Ask for the dashboard password, cameras and network access again."""
+    interactive.require_interactive()
+    interactive.run_setup(select_secrets_store())
+    typer.echo("Start SpectraX with: spectrax (restart it if it is already running)")
+
+
+# Annotated keeps plain defaults: main() and the deprecated aliases call this directly.
+@app.command()
 def serve(
-    config_file: Optional[Path] = typer.Option(
-        None, "--config", "-c", help="Path to spectrax.yml"
-    ),
-    host: Optional[str] = typer.Option(None, "--host", help="Override bind address"),
-    port: Optional[int] = typer.Option(None, "--port", help="Override dashboard port"),
-    no_mediamtx: bool = typer.Option(
-        False, "--no-mediamtx", help="Do not spawn MediaMTX (use external unit)"
-    ),
-    no_detection: bool = typer.Option(
-        False, "--no-detection", help="Skip detector/recording stack (API only)"
-    ),
+    config_file: Annotated[
+        Optional[Path], typer.Option("--config", "-c", help="Path to spectrax.yml")
+    ] = None,
+    host: Annotated[Optional[str], typer.Option("--host", help="Override bind address")] = None,
+    port: Annotated[Optional[int], typer.Option("--port", help="Override dashboard port")] = None,
+    no_mediamtx: Annotated[
+        bool, typer.Option("--no-mediamtx", help="Do not spawn MediaMTX (use external unit)")
+    ] = False,
+    no_detection: Annotated[
+        bool, typer.Option("--no-detection", help="Skip detector/recording stack (API only)")
+    ] = False,
 ):
     """Start SpectraX (API is the main process; lifespan owns MediaMTX + detectors)."""
     import uvicorn
@@ -133,9 +163,6 @@ def doctor(
     config_file: Optional[Path] = typer.Option(None, "--config", "-c"),
 ):
     """Check environment, config, and secrets readiness."""
-    from spectrax import credentials as creds_mod
-    from spectrax.config import load_settings, load_settings_or_default
-
     ok = True
     if sys.version_info < (3, 11):
         typer.secho("Python ≥3.11 required", fg=typer.colors.RED)
@@ -150,9 +177,7 @@ def doctor(
         ok = False
 
     try:
-        settings = (
-            load_settings(config_file) if config_file else load_settings_or_default()
-        )
+        settings = _load_settings(config_file)
         typer.secho(
             f"Config OK (bind={settings.network.bind}, port={settings.detection.port}, "
             f"mediamtx.managed={settings.mediamtx.managed})",
@@ -169,7 +194,7 @@ def doctor(
         typer.secho(f"State dir not writable: {sd}", fg=typer.colors.RED)
         ok = False
 
-    if creds_mod.get_admin_password_hash(select_secrets_store()):
+    if get_admin_password_hash(select_secrets_store()):
         typer.secho("Admin password is set", fg=typer.colors.GREEN)
     else:
         typer.secho(
@@ -190,7 +215,7 @@ def config(
         fg=typer.colors.YELLOW,
         err=True,
     )
-    serve(config_file=config_file or default_config_path())
+    serve(config_file=config_file)
 
 
 @app.command()
@@ -263,7 +288,7 @@ def admin_set_password(
     except ValueError as e:
         typer.secho(str(e), fg=typer.colors.RED)
         raise typer.Exit(1) from e
-    typer.secho("Admin password saved.", fg=typer.colors.GREEN)
+    typer.secho("Admin password saved. Every browser has to sign in again.", fg=typer.colors.GREEN)
 
 
 @apikey_app.command("create")
@@ -307,6 +332,13 @@ def apikey_revoke(key_id: str = typer.Argument(..., help="Key id or name to revo
     else:
         typer.secho(f"Key not found: {key_id}", fg=typer.colors.RED)
         raise typer.Exit(1)
+
+
+@credentials_app.command("edit")
+def credentials_edit():
+    """Change the dashboard, camera or viewer password, one at a time."""
+    interactive.require_interactive()
+    interactive.edit_credentials(select_secrets_store())
 
 
 @credentials_app.command("show-stream")

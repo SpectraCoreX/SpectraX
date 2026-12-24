@@ -11,33 +11,22 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exception_handlers import (
     http_exception_handler,
     request_validation_exception_handler,
 )
 from fastapi.exceptions import RequestValidationError
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from spectrax.api.errors import error_response, is_v1_path
 
-from spectrax.auth_gate import AuthMiddleware, AuthPrincipal, require_read
+from spectrax.auth_gate import AuthMiddleware
 from spectrax.config import SpectraXSettings, load_settings
 from spectrax.secrets import SecretsStore, select_secrets_store
-from spectrax.routes import (
-    auth_router,
-    files_router,
-    mediamtx_auth_router,
-    pages_router,
-    recordings_router,
-    statistics_router,
-    v1_public_router,
-    v1_router,
-    video_router,
-)
-from spectrax.utils import detect_host_ip
+from spectrax.routes import mediamtx_auth_router, v1_public_router, v1_router
+from spectrax.routes.pages import Dashboard
 
 logger = logging.getLogger("spectrax.app")
 
@@ -99,32 +88,6 @@ def create_app(
     app.state.event_bus = event_bus
     app.state.secure_cookies = secure_cookies
 
-    bind = settings.network.bind
-    port = settings.detection.port
-    host_ip = detect_host_ip()
-    allowed_origins = [
-        f"http://localhost:{port}",
-        f"http://127.0.0.1:{port}",
-        f"http://{host_ip}:{port}",
-        f"http://{bind}:{port}",
-    ]
-    # Dedupe while preserving order
-    seen: set[str] = set()
-    origins = []
-    for o in allowed_origins:
-        if o not in seen:
-            seen.add(o)
-            origins.append(o)
-
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=origins,
-        allow_credentials=True,
-        # No PATCH: the settings API is same-origin only, which is part of its CSRF protection.
-        allow_methods=["GET", "POST", "DELETE", "PUT"],
-        allow_headers=["Content-Type", "Authorization", "Cookie"],
-        max_age=3600,
-    )
     if enable_auth:
         app.add_middleware(AuthMiddleware)
 
@@ -156,40 +119,11 @@ def create_app(
             return error_response(422, message)
         return await request_validation_exception_handler(request, exc)
 
-    app.include_router(video_router)
-    app.include_router(pages_router)
-    app.include_router(files_router)
-    app.include_router(recordings_router)
-    app.include_router(statistics_router)
-    app.include_router(auth_router)
     app.include_router(mediamtx_auth_router)
     app.include_router(v1_public_router)
     app.include_router(v1_router)
 
-    @app.get("/status")
-    async def get_status(
-        feed: Optional[str] = None,
-        _principal: AuthPrincipal = Depends(require_read),
-    ):
-        manager = app.state.detector_manager
-        if manager is None:
-            raise HTTPException(status_code=503, detail="Detector manager not initialized")
-        return manager.get_detector_status(feed)
-
-    @app.get("/feeds")
-    async def get_feeds(
-        _principal: AuthPrincipal = Depends(require_read),
-    ):
-        manager = app.state.detector_manager
-        if manager is None:
-            raise HTTPException(status_code=503, detail="Detector manager not initialized")
-        feeds = {}
-        for detector_id, detector in manager.get_all_detectors().items():
-            feeds[detector_id] = {
-                "id": detector_id,
-                "name": detector.get_name(),
-                "source": detector._mask_credentials(detector.source_url),
-            }
-        return {"feeds": feeds, "default": manager.default_detector_id}
+    # Not a mount at "/": that would match before FastAPI's 405s and slash redirects for v1.
+    app.router.default = Dashboard(app)
 
     return app

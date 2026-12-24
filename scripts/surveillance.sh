@@ -60,7 +60,7 @@ case "$1" in
         ;;
     dashboard)
         echo "🌐 Opening surveillance dashboard..."
-        open "$PROJECT_ROOT/dashboard/dashboard.html"
+        open "http://127.0.0.1:${SPECTRAX_DETECTION__PORT:-8080}/"
         ;;
     *)
         echo "Usage: ./scripts/surveillance.sh [serve|config|quick|doctor|custom|dashboard]"
@@ -70,7 +70,7 @@ case "$1" in
         echo "  quick     - Deprecated quick start"
         echo "  doctor    - Environment checks"
         echo "  custom    - serve with extra flags"
-        echo "  dashboard - Standalone HTML (orphaned until Phase 4)"
+        echo "  dashboard - Open the dashboard of a running SpectraX"
         echo ""
         echo "Default: set up if needed, then serve"
         cd "$PROJECT_ROOT"

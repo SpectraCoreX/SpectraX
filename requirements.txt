@@ -16,7 +16,6 @@ keyring==25.6.0                  # Secure credential storage
 # ============================================================
 fastapi==0.115.12                # Web framework
 uvicorn==0.34.2                  # ASGI server
-Jinja2==3.1.6                    # Template engine
 starlette==0.46.2                # FastAPI dependency
 itsdangerous==2.2.0              # Signed session cookies (Phase 0 auth)
 argon2-cffi==23.1.0              # Admin password hashing
@@ -60,7 +59,6 @@ click==8.1.8                     # Typer dependency
 filelock==3.18.0                 # Torch dependency
 h11==0.16.0                      # Uvicorn dependency
 idna==3.10                       # Requests dependency
-MarkupSafe==3.0.2                # Jinja2 dependency
 packaging==24.2                  # General dependency
 pydantic_core==2.33.2            # Pydantic dependency
 python-dateutil==2.9.0.post0     # General dependency
@@ -74,7 +72,7 @@ urllib3==2.4.0                   # Requests dependency
 # ============================================================
 # Removed Dependencies (no longer needed)
 # ============================================================
-# streamlit - Removed (UI replaced with FastAPI templates)
+# streamlit - Removed (UI replaced with the built dashboard in src/spectrax/web)
 # altair - Removed (Streamlit dependency)
 # qrcode - Removed (not used in codebase)
 # asyncio - Removed (built-in to Python 3.7+)

@@ -159,9 +159,9 @@ spectrax/
 │   ├── mediamtx/             # config writer, launcher/health, auth callback handler
 │   ├── detection/            # engine.py, backends/ (extension point), config.py, stream.py
 │   ├── recording/            # recorder.py, storage.py, db.py (was api.py)
+│   ├── web/                  # built dashboard; talks only to /api/v1 (module #1)
 │   └── api/                  # routers: streams, recordings, events, stats, system, dashboard
 │       └── deps.py           # real FastAPI Depends() — replaces all set_* setters
-├── dashboard/                # templates + static; talks only to /api/v1 (module #1)
 └── tests/
 ```
 
@@ -292,7 +292,7 @@ URLs, Phase 0 tests as the regression net.
 *Ships: the headless-Linux-deployable core; macOS dev flow intact.*
 
 ### Phase 3 — Module contract — 1 week
-1. ~~`/api/v1` prefix; pydantic response models on every endpoint.~~ — **done** (`routes/v1.py`, `api/models.py`; legacy paths kept until Phase 4).
+1. ~~`/api/v1` prefix; pydantic response models on every endpoint.~~ — **done** (`routes/v1.py`, `api/models.py`; legacy paths removed in Phase 4).
 2. ~~`events` table + `EventBus` + SSE endpoint with `Last-Event-ID` replay; retention cleanup.~~ — **done** (`events.py`, `GET /api/v1/events`, `/api/v1/events/stream`, `events.retention_days`).
 3. ~~MediaMTX auth callback (`authMethod: http`); HLS creds-in-URL removed.~~ — **done** (`routes/mediamtx_auth.py`, loopback-only; generated `mediamtx.yml` has no passwords and binds listeners to `network.bind`).
 4. ~~Publish the OpenAPI spec as the documented, frozen v1 contract.~~ — **done** (`docs/openapi-v1.json`, drift test in `tests/test_openapi_contract.py`).
@@ -306,7 +306,10 @@ URLs, Phase 0 tests as the regression net.
    Remaining after Phase 3: regenerate API.md from frozen OpenAPI `/api/v1`.
 2. First real external module — e.g. a notifier consuming SSE — as the contract's
    proof-of-life, in its own repo.
-3. Dashboard incrementally rewritten to consume only `/api/v1`.
+3. ~~Dashboard incrementally rewritten to consume only `/api/v1`.~~ — **done**: static Next.js
+   export from its own repo, shipped in `src/spectrax/web/` and served by FastAPI
+   (`routes/pages.py`). The legacy un-versioned routes, templates, CORS setup and the old
+   `dashboard/` folder are removed; replacements are listed in `docs/API.md`.
 
 *Ships: docs that match the code; a working example module.*
 
@@ -316,7 +319,7 @@ URLs, Phase 0 tests as the regression net.
   `detection/backends/` directory is kept as the seam; build it only if the target returns
   or someone wants a lighter-than-torch install.
 - Coral/Hailo accelerators, MQTT bridge, systemd `LoadCredential` secrets impl,
-  Playwright E2E for the dashboard (two templates today; revisit if the UI grows).
+  Playwright E2E for the dashboard.
 
 ## 5. Risks
 

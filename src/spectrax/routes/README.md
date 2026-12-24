@@ -1,35 +1,36 @@
 # Route modules
 
-FastAPI routers for the SpectraX dashboard API. Wired by `create_app()` in
-`spectrax.app` — **not** by module-level setters.
+Handlers for `/api/v1`, the MediaMTX callback and the dashboard files. Wired by `create_app()`
+in `spectrax.app` — **not** by module-level setters.
 
 ## Structure
 
 ```
 routes/
 ├── __init__.py
-├── auth.py          # POST /auth/login, /auth/logout
-├── pages.py         # GET /login, /, /recordings.html
-├── video.py         # GET /video/stream, /video/jpeg/{id}
-├── files.py         # GET /recordings/{path}
-├── recordings.py    # /api/recordings CRUD
-├── statistics.py    # /api/alerts, stats, streams
-├── settings.py      # /api/v1/system/settings handlers (registered by v1.py)
-└── v1.py            # /api/v1 module contract (re-registers the handlers above)
+├── v1.py            # /api/v1 module contract: registers the handlers below
+├── auth.py          # login, logout
+├── video.py         # MJPEG stream, single frame
+├── files.py         # clip and thumbnail files (traversal and extension checks)
+├── recordings.py    # recordings list, detail, delete, summary
+├── statistics.py    # object and time stats, stream status
+├── settings.py      # /api/v1/system/settings
+├── mediamtx_auth.py # POST /internal/mediamtx-auth (loopback only)
+└── pages.py         # the built dashboard in spectrax/web/
 ```
 
 ## /api/v1
 
-`v1.py` is the versioned contract. It re-registers the legacy handlers with
+`v1.py` is the versioned contract. It registers handlers from the domain modules with
 `router.add_api_route(path, handler, response_model=...)`; the few wrappers only
-adapt paths or add a 404. Put new logic in the domain handler or service, never in `v1.py`.
+look up files or add a 404. Put new logic in the domain handler or service, never in `v1.py`.
 
 - Response models live in `spectrax/api/models.py`. Every v1 JSON route needs one
   (`tests/test_api_v1.py` enforces it).
 - `router` carries `Depends(require_read)`; only `POST /api/v1/auth/login` sits on
   `public_router`. Admin routes add `require_admin` in the handler.
 - Errors under `/api/v1` use `{"error": {"code", "message"}}` (`spectrax/api/errors.py`,
-  handlers in `create_app`). Legacy routes keep `{"detail": ...}`.
+  handlers in `create_app`). Other paths use `{"detail": ...}`.
 - `GET /events` and `GET /events/stream` (SSE) live in `v1.py` and read from the
   `EventBus` (`spectrax/events.py`, `Depends(get_event_bus)`). Publish new event types with
   `bus.publish(type, stream_id, data)` from where the thing happens; add the type to
@@ -40,8 +41,12 @@ adapt paths or add a 404. Put new logic in the domain handler or service, never 
 - After changing a v1 route or model, run `python scripts/export_openapi_v1.py` and commit
   `docs/openapi-v1.json`. Breaking changes go to `/api/v2`.
 
-Legacy (non-v1) paths are deprecated and are removed after the dashboard moves to
-`/api/v1` (Phase 4).
+## Dashboard
+
+`pages.py` serves the static export in `spectrax/web/` as `app.router.default`, so it only sees
+requests that no route matched. Files must match the list made at startup exactly. HTML gets a
+CSP with the hashes of its inline scripts; only `/_next/static/*` is cached. Rebuild the files
+with `scripts/build_dashboard.sh`.
 
 ## Dependency injection
 
@@ -67,8 +72,9 @@ from spectrax.auth_gate import require_read, require_admin
 
 ## Auth
 
-All routes except login page + `/auth/login` + `/auth/logout` + `/api/v1/auth/login` require auth via
-`AuthMiddleware` and/or `Depends(require_*)`.
+Everything except `auth_gate.PUBLIC_PATHS`, `/_next/*` and the MediaMTX callback requires auth via
+`AuthMiddleware`; v1 routes also have `Depends(require_*)`. Browsers that ask for a page without
+a session are redirected to `/login/?next=<path>`.
 
 - DELETE recordings requires **admin** scope.
 - MJPEG uses the session cookie (browsers cannot set `Authorization` on `<img>`).

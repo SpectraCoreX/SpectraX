@@ -223,3 +223,7 @@ cli-only/
 basic-ui/streamlit_ui.py
 
 internal-docs/
+
+# Built dashboard: committed, so no rule above (recordings/, lib/, *.png) may hide a file
+!src/spectrax/web/**
+src/spectrax/web/**/.DS_Store

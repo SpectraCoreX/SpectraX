@@ -1,7 +1,7 @@
 """``/api/v1`` — the versioned module contract (PLAN.md §3.1).
 
-Most endpoints re-register the legacy handlers under v1 paths with an explicit
-``response_model``; the few wrappers below only adapt paths or add a 404 for
+Most endpoints register a handler from the other route modules with an explicit
+``response_model``; the few wrappers below only look up files or add a 404 for
 unknown ids. No business logic lives here. Every route requires read scope
 (router dependency) except ``POST /auth/login``; DELETE and settings need admin.
 """
@@ -27,7 +27,7 @@ from spectrax.api.deps import (
     get_settings,
 )
 from spectrax.api.errors import V1_PREFIX, ErrorResponse
-from spectrax.auth_gate import AuthPrincipal, require_read
+from spectrax.auth_gate import require_read
 from spectrax.config import mask_camera
 from spectrax.events import EventType, sse_stream
 from spectrax.routes import auth, files, recordings, settings, statistics, video
@@ -84,12 +84,8 @@ async def get_stream(
     responses={200: {"content": {"multipart/x-mixed-replace": {}}}},
     tags=["streams"],
 )
-async def stream_live(
-    stream_id: str,
-    manager: Any = Depends(_known_stream),
-    principal: AuthPrincipal = Depends(require_read),
-):
-    return await video.video_feed(stream_id, manager, principal)
+async def stream_live(stream_id: str, manager: Any = Depends(_known_stream)):
+    return video.video_feed(manager, stream_id)
 
 
 @router.get(
@@ -98,12 +94,8 @@ async def stream_live(
     responses={200: {"content": {"image/jpeg": {}}}},
     tags=["streams"],
 )
-async def stream_snapshot(
-    stream_id: str,
-    manager: Any = Depends(_known_stream),
-    principal: AuthPrincipal = Depends(require_read),
-):
-    return await video.video_frame(stream_id, manager, principal)
+async def stream_snapshot(stream_id: str, manager: Any = Depends(_known_stream)):
+    return video.video_frame(manager, stream_id)
 
 
 # --- recordings -----------------------------------------------------------
@@ -122,16 +114,14 @@ router.add_api_route(
 )
 
 
-async def _recording_file(
-    recording_id: int, column: str, api: Any, rec_dir: Path, principal: AuthPrincipal
-) -> Response:
+def _recording_file(recording_id: int, column: str, api: Any, rec_dir: Path) -> Response:
     recording = api.get_recording_by_id(recording_id)
     if not recording or not recording.get(column):
         raise HTTPException(status_code=404, detail=f"Recording {recording_id} file not found")
     absolute = os.path.abspath(os.path.expanduser(recording[column]))
     relative = os.path.relpath(absolute, os.path.abspath(rec_dir))
     # files.serve_recording_file enforces the traversal and extension checks.
-    return await files.serve_recording_file(relative, rec_dir, principal)
+    return files.serve_recording_file(relative, rec_dir)
 
 
 @router.get(
@@ -144,9 +134,8 @@ async def recording_video(
     recording_id: int,
     api: Any = Depends(get_recordings_api),
     rec_dir: Path = Depends(get_recordings_dir),
-    principal: AuthPrincipal = Depends(require_read),
 ):
-    return await _recording_file(recording_id, "file_path", api, rec_dir, principal)
+    return _recording_file(recording_id, "file_path", api, rec_dir)
 
 
 @router.get(
@@ -159,9 +148,8 @@ async def recording_thumbnail(
     recording_id: int,
     api: Any = Depends(get_recordings_api),
     rec_dir: Path = Depends(get_recordings_dir),
-    principal: AuthPrincipal = Depends(require_read),
 ):
-    return await _recording_file(recording_id, "thumbnail_path", api, rec_dir, principal)
+    return _recording_file(recording_id, "thumbnail_path", api, rec_dir)
 
 
 # --- stats ----------------------------------------------------------------

@@ -21,16 +21,6 @@ def test_package_version():
 
 
 @pytest.mark.unit
-def test_templates_packaged():
-    import spectrax
-
-    templates = Path(spectrax.__file__).resolve().parent / "templates"
-    assert templates.is_dir()
-    for name in ("login.html", "viewer.html", "recordings.html"):
-        assert (templates / name).is_file(), f"missing template {name}"
-
-
-@pytest.mark.unit
 def test_project_root_finds_pyproject():
     root = project_root()
     assert (root / "pyproject.toml").is_file()

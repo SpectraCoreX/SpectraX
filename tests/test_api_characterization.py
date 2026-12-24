@@ -1,146 +1,130 @@
-"""API characterization tests (router-only app, no MediaMTX/torch)."""
+"""Route map: what the app serves, what needs a login, and which old routes are gone."""
 
-from pathlib import Path
+from __future__ import annotations
 
 import pytest
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
-from tests.conftest import create_test_app
+from spectrax import credentials as creds_mod
+from spectrax.auth_gate import is_public_path
 from spectrax.recording.db import RecordingsAPI
-
+from tests.conftest import create_test_app
 
 pytestmark = pytest.mark.api
 
+# Un-versioned routes that the old dashboard used.
+REMOVED = [
+    ("POST", "/auth/login"),
+    ("POST", "/auth/logout"),
+    ("POST", "/auth/verify"),
+    ("GET", "/recordings.html"),
+    ("GET", "/status"),
+    ("GET", "/feeds"),
+    ("GET", "/video/stream"),
+    ("GET", "/video/jpeg/cam1"),
+    ("GET", "/api/recordings"),
+    ("GET", "/api/recordings/stats"),
+    ("GET", "/api/recordings/1"),
+    ("DELETE", "/api/recordings/1"),
+    ("GET", "/api/alerts"),
+    ("GET", "/api/stats/objects"),
+    ("GET", "/api/stats/times"),
+    ("GET", "/api/streams"),
+    ("GET", "/recordings/clip.mp4"),
+]
+
 
 @pytest.fixture
-def client_with_files(test_recordings_dir, test_db_path):
-    api = RecordingsAPI(db_path=test_db_path)
-    if api.db_conn is not None:
-        api.db_conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS recordings (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                stream_id TEXT,
-                stream_name TEXT,
-                timestamp TEXT,
-                duration REAL,
-                confidence REAL,
-                objects_detected TEXT,
-                file_path TEXT,
-                thumbnail_path TEXT
-            )
-            """
-        )
-        api.db_conn.commit()
+def admin_client(api_client):
+    raw = creds_mod.create_api_key(api_client.app.state.secrets, "admin", scope="admin")
+    api_client.headers["Authorization"] = f"Bearer {raw}"
+    return api_client
 
-    # Seed a safe file and a disallowed extension
-    rec_dir = Path(test_recordings_dir)
-    (rec_dir / "clip.mp4").write_bytes(b"fake-mp4")
-    (rec_dir / "notes.txt").write_text("nope")
 
-    app = create_test_app(
-        recordings_dir=test_recordings_dir,
-        recordings_api=api,
-        with_auth=True,
-        admin_password="test-password-123",
-    )
+@pytest.mark.parametrize(("method", "path"), REMOVED)
+def test_removed_route_is_gone(admin_client, method, path):
+    assert admin_client.request(method, path).status_code == 404
+
+
+@pytest.mark.parametrize(("method", "path"), REMOVED)
+def test_removed_route_still_needs_a_login_first(unauthenticated_client, method, path):
+    r = unauthenticated_client.request(method, path)
+    assert (r.status_code, r.json()) == (401, {"detail": "Authentication required"})
+
+
+def test_every_route_is_v1_the_callback_or_docs(api_client):
+    paths = {route.path for route in api_client.app.routes}
+    assert {path for path in paths if not path.startswith("/api/v1/")} == {
+        "/internal/mediamtx-auth",
+        "/docs",
+        "/docs/oauth2-redirect",
+        "/redoc",
+        "/openapi.json",
+    }
+
+
+@pytest.mark.parametrize("enable_auth", [True, False])
+def test_every_v1_route_except_login_needs_auth(enable_auth):
+    """With the middleware off, the route dependencies must still refuse."""
+    app = create_test_app(with_auth=enable_auth)
+    routes = [r for r in app.routes if isinstance(r, APIRoute) and r.path.startswith("/api/v1/")]
+    assert len(routes) > 15
+    open_routes = set()
     with TestClient(app) as client:
-        # Login for authorized requests
-        r = client.post("/auth/login", json={"password": "test-password-123"})
-        assert r.status_code == 200
-        yield client
-
-    api.close()
-
-
-def test_path_traversal_blocked(client_with_files, test_recordings_dir):
-    # URL-encoded traversal stays on the /recordings route (raw ".." is normalized away)
-    r = client_with_files.get("/recordings/%2e%2e/%2e%2e/%2e%2e/etc/passwd")
-    assert r.status_code in (403, 404)
-    # Nested relative escape from a real prefix
-    r2 = client_with_files.get("/recordings/subdir/../../clip.mp4")
-    # Either denied as traversal or resolved within dir to clip — never leak outside
-    assert r2.status_code in (200, 403, 404)
+        for route in routes:
+            path = route.path.replace("{recording_id}", "1").replace("{stream_id}", "cam1")
+            for method in route.methods:
+                if client.request(method, path).status_code != 401:
+                    open_routes.add((method, route.path))
+    assert open_routes == {("POST", "/api/v1/auth/login")}
 
 
-def test_disallowed_extension_blocked(client_with_files):
-    r = client_with_files.get("/recordings/notes.txt")
-    assert r.status_code == 403
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/", "/index.html", "/live-feed/", "/recordings/", "/system-config/", "/login/index.txt",
+        "/login/x", "/loginx", "/_next", "/favicon.icox", "/docs/x", "/redocx", "/auth/login",
+        "/api/v1/auth/logout", "/api/v1/auth/login/", "/internal/mediamtx-auth",
+    ],
+)
+def test_path_is_not_public(path):
+    assert not is_public_path(path)
 
 
-def test_allowed_file_served(client_with_files):
-    r = client_with_files.get("/recordings/clip.mp4")
-    assert r.status_code == 200
+def test_no_cross_origin_access(api_client):
+    """The dashboard is same-origin, so no origin gets CORS headers, not even our own."""
+    for origin in ("http://localhost:8080", "http://127.0.0.1:8080", "http://evil.example"):
+        for method in ("GET", "DELETE", "PATCH"):
+            preflight = {"Origin": origin, "Access-Control-Request-Method": method}
+            r = api_client.options("/api/v1/recordings", headers=preflight)
+            assert r.status_code != 200
+            assert not [name for name in r.headers if name.startswith("access-control-")]
+        r = api_client.get("/api/v1/recordings", headers={"Origin": origin})
+        assert not [name for name in r.headers if name.startswith("access-control-")]
 
 
-def test_empty_recordings_list(client_with_files):
-    r = client_with_files.get("/api/recordings")
-    assert r.status_code == 200
-    data = r.json()
-    assert data["total"] == 0
-    assert data["recordings"] == []
-    assert "offset" in data and "limit" in data
+def test_clip_is_served_only_from_the_recordings_directory(api_client, temp_dir, monkeypatch):
+    inside = temp_dir / "recordings"
+    (inside / "clip.mp4").write_bytes(b"fake-mp4")
+    (inside / "notes.txt").write_text("nope")
+    (temp_dir / "outside.mp4").write_bytes(b"secret")
+    (inside / "link.mp4").symlink_to(temp_dir / "outside.mp4")
 
+    def fetch(path):
+        row = {"file_path": str(path)}
+        monkeypatch.setattr(RecordingsAPI, "get_recording_by_id", lambda self, _id: row)
+        return api_client.get("/api/v1/recordings/1/video")
 
-def test_missing_recording_404(client_with_files):
-    r = client_with_files.get("/api/recordings/99999")
-    assert r.status_code == 404
-    assert "not found" in r.json()["detail"].lower()
-
-
-def test_delete_missing_recording_404(client_with_files):
-    r = client_with_files.delete("/api/recordings/99999")
-    assert r.status_code == 404
-
-
-def test_video_stream_503_without_detector(client_with_files):
-    r = client_with_files.get("/video/stream")
-    assert r.status_code == 503
-
-
-def test_pages_render(client_with_files):
-    for path in ("/", "/recordings.html", "/login"):
-        r = client_with_files.get(path)
-        assert r.status_code == 200
-        assert "text/html" in r.headers.get("content-type", "")
-
-
-def test_error_body_has_no_path_leak(client_with_files, monkeypatch, test_recordings_dir):
-    """Forced failure must not return absolute paths or exception strings."""
-    from spectrax.recording.db import RecordingsAPI
-
-    def boom(self, **kwargs):
-        raise RuntimeError(f"sqlite failed at {test_recordings_dir}/secret.db")
-
-    monkeypatch.setattr(RecordingsAPI, "get_recordings", boom)
-    r = client_with_files.get("/api/recordings")
-    assert r.status_code == 500
-    body = r.text
-    assert test_recordings_dir not in body
-    assert "secret.db" not in body
-    assert "sqlite failed" not in body
-    assert "Internal server error" in body
-
-
-def test_verify_endpoint_gone(client_with_files):
-    r = client_with_files.post(
-        "/auth/verify",
-        json={"username": "viewer", "password": "x"},
-    )
-    assert r.status_code == 404
-
-
-def test_viewer_feed_cards_use_existing_frame_endpoint():
-    """Feed card images must hit a real route (/video/jpeg/{id}), not a 404."""
-    from spectrax.routes.pages import templates
-
-    html = templates.get_template("viewer.html").render(
-        request=None,
-        feeds={"cam1": {"name": "Cam 1", "source": "rtsps://host/cam1"}},
-        active_feed_id="cam1",
-        active_feed_name="Cam 1",
-        active_feed_source="rtsps://host/cam1",
-        model="",
-    )
-    assert 'src="/video/jpeg/cam1"' in html
-    assert "/video/thumbnail/" not in html
+    r = fetch(inside / "clip.mp4")
+    assert (r.status_code, r.content) == (200, b"fake-mp4")
+    for path, status in [
+        (temp_dir / "outside.mp4", 403),
+        (f"{inside}/../outside.mp4", 403),
+        (inside / "link.mp4", 403),
+        (inside / "notes.txt", 403),
+        (inside / "missing.mp4", 404),
+    ]:
+        r = fetch(path)
+        assert r.status_code == status, path
+        assert str(temp_dir) not in r.text

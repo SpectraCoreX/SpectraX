@@ -64,9 +64,7 @@ jaraco-context==6.1.2
 jaraco-functools==4.6.0
     # via keyring
 jinja2==3.1.6
-    # via
-    #   spectrax (pyproject.toml)
-    #   torch
+    # via torch
 keyring==25.6.0
     # via spectrax (pyproject.toml)
 kiwisolver==1.5.0

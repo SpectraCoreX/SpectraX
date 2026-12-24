@@ -1,25 +1,15 @@
-"""File serving routes with security checks."""
+"""Serves files from the recordings directory, with security checks. Used by ``v1.py``."""
 
 import logging
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import HTTPException
 from fastapi.responses import FileResponse
-
-from spectrax.api.deps import get_recordings_dir
-from spectrax.auth_gate import AuthPrincipal, require_read
-
-router = APIRouter(prefix="/recordings", tags=["files"])
 
 logger = logging.getLogger(__name__)
 
 
-@router.get("/{file_path:path}")
-async def serve_recording_file(
-    file_path: str,
-    recordings_directory: Path = Depends(get_recordings_dir),
-    _principal: AuthPrincipal = Depends(require_read),
-):
+def serve_recording_file(file_path: str, recordings_directory: Path) -> FileResponse:
     """Serve a recording file (video or thumbnail) with security checks."""
     try:
         recordings_path = Path(recordings_directory).resolve()

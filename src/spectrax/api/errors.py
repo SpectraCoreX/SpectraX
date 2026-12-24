@@ -1,7 +1,6 @@
 """Error envelope for ``/api/v1`` routes: ``{"error": {"code", "message"}}``.
 
-Legacy routes keep FastAPI's ``{"detail": ...}`` shape until the dashboard
-moves to v1 (Phase 4).
+Everything else keeps FastAPI's ``{"detail": ...}`` shape.
 """
 
 from __future__ import annotations

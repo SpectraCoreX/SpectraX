@@ -131,6 +131,8 @@ Notes:
   run. Group the entries by their `stream_name` to get totals per camera.
 - `total_size_bytes` in `/stats/summary` is the disk space used by the matching clips and
   their thumbnails. Missing files count as 0.
+- If the recordings database fails, `/recordings` and `/stats` routes return `500`, never an
+  empty result. `/streams` keeps working, with `recording_stats: null`.
 - v1 recording payloads omit server file paths and legacy `file_url`/`thumbnail_url`; fetch
   media through `/api/v1/recordings/{id}/video` and `/thumbnail`.
 - Unknown stream ids return `404` (legacy `/video/jpeg/{id}` returns a placeholder frame).

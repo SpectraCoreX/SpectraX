@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from spectrax import credentials as creds_mod
 from spectrax.api import models
+from spectrax.events import EventBus
 from spectrax.recording.db import RecordingsAPI
 from spectrax.routes.auth import LoginResponse
 from tests.conftest import create_test_app
@@ -426,6 +427,70 @@ def test_v1_server_error_envelope_has_no_leak(v1_client, monkeypatch, test_recor
     assert r.status_code == 500
     _assert_envelope(r.json(), "internal_server_error")
     assert test_recordings_dir not in r.text and "sqlite" not in r.text
+
+
+@pytest.fixture
+def broken_db_client(v1_client):
+    """Every recordings query fails; server errors come back as responses."""
+    v1_client.app.state.recordings_api.db_conn.execute("DROP TABLE recordings")
+    headers = _bearer(v1_client, "admin")
+    with TestClient(v1_client.app, headers=headers, raise_server_exceptions=False) as client:
+        yield client
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/recordings"),
+        ("GET", "/recordings/1"),
+        ("GET", "/recordings/1/video"),
+        ("GET", "/recordings/1/thumbnail"),
+        ("DELETE", "/recordings/1"),
+        ("GET", "/stats/objects"),
+        ("GET", "/stats/time"),
+        ("GET", "/stats/summary"),
+        ("GET", "/stats/streams/cam1"),
+    ],
+)
+def test_v1_database_failure_is_a_500_not_an_empty_result(broken_db_client, caplog, method, path):
+    r = broken_db_client.request(method, f"/api/v1{path}")
+    assert r.status_code == 500
+    assert r.json() == {
+        "error": {"code": "internal_server_error", "message": "Internal server error"}
+    }
+    assert "no such table" in caplog.text  # the details are only in the log
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/api/recordings", "/api/recordings/1", "/api/recordings/stats", "/api/alerts",
+     "/api/stats/objects", "/api/stats/times"],
+)
+def test_legacy_database_failure_is_a_500(broken_db_client, path):
+    r = broken_db_client.get(path)
+    assert r.status_code == 500
+    assert r.json() == {"detail": "Internal server error"}
+
+
+def test_live_streams_survive_a_database_failure(broken_db_client):
+    for path in ("/api/v1/streams", "/api/streams"):
+        r = broken_db_client.get(path)
+        assert r.status_code == 200, path
+        assert r.json()["streams"][0]["recording_stats"] is None  # unknown, not zero
+    assert broken_db_client.get("/api/v1/streams/cam1").json()["recording_stats"] is None
+
+
+def test_new_database_without_recordings_is_empty_not_an_error(test_recordings_dir, test_db_path):
+    """With recording off, only the event bus has created the shared database file."""
+    EventBus(test_db_path).close()
+    api = RecordingsAPI(db_path=test_db_path)
+    app = create_test_app(recordings_dir=test_recordings_dir, recordings_api=api)
+    with TestClient(app) as client:
+        headers = _bearer(client, "read")
+        assert client.get("/api/v1/recordings", headers=headers).json()["total"] == 0
+        r = client.get("/api/v1/stats/summary", headers=headers)
+        assert r.json()["total_recordings"] == 0
+    api.close()
 
 
 @pytest.mark.parametrize(

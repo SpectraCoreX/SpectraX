@@ -58,6 +58,7 @@ class RTSPObjectDetector:
         self.frame_buffer = queue.Queue(maxsize=self.buffer_size)
         self.latest_frame = None
         self.running = False
+        self._stop_event = threading.Event()  # wakes the capture loop from its waits
         self.processing_thread = None
         self.capture_thread = None
         
@@ -102,6 +103,7 @@ class RTSPObjectDetector:
             self.load_model()
             
         self.running = True
+        self._stop_event.clear()
         self.capture_thread = threading.Thread(target=self._capture_loop)
         self.processing_thread = threading.Thread(target=self._processing_loop)
         
@@ -119,12 +121,16 @@ class RTSPObjectDetector:
         # Silent - shown in main status
         # logger.info("Detector started")
         
+    def begin_stop(self) -> None:
+        """Tell the threads to stop, without waiting for them."""
+        self.running = False
+        self._stop_event.set()
+        
     def stop(self) -> None:
         """Stop all processing threads."""
         logger.info("Stopping detector thread operations...")
         
-        # Signal threads to stop
-        self.running = False
+        self.begin_stop()
         self._set_online(False)
         
         # Unregister from recording manager if available
@@ -191,7 +197,9 @@ class RTSPObjectDetector:
         
         # Check if connection was successful
         if not self.cap.isOpened():
-            logger.error("Failed to connect to stream. Check URL and credentials.")
+            # MediaMTX gets the same Ctrl+C and may already be gone
+            if not self._stop_event.is_set():
+                logger.error("Failed to connect to stream. Check URL and credentials.")
             return False
         
         # Silent - connection status shown in main display
@@ -259,16 +267,18 @@ class RTSPObjectDetector:
             if self.cap is None or not self.cap.isOpened():
                 if not self._connect_to_stream():
                     self._set_online(False)
-                    logger.info(f"Reconnecting in {self.reconnect_interval} seconds...")
-                    time.sleep(self.reconnect_interval)
+                    if self.running:
+                        logger.info(f"Reconnecting in {self.reconnect_interval} seconds...")
+                    self._stop_event.wait(self.reconnect_interval)
                     continue
             
             ret, frame = self.cap.read()
             if not ret:
                 self._set_online(False)
-                logger.warning("Failed to read frame, reconnecting...")
-                time.sleep(1)
-                self._connect_to_stream()
+                if self.running:
+                    logger.warning("Failed to read frame, reconnecting...")
+                if not self._stop_event.wait(1):
+                    self._connect_to_stream()
                 continue
             self._set_online(True)
                 
@@ -522,6 +532,8 @@ class DetectorManager:
         self.event_bus = event_bus
         self.default_detector_id = None
         self.model_cache = {}
+        self.stopping = False  # live view streams end when this is set
+        self._stopped = False
         self.recording_manager = recording_manager
         # Use a thread pool for sharing across detectors
         self.executor = ThreadPoolExecutor(max_workers=3)
@@ -666,8 +678,18 @@ class DetectorManager:
         
         return detector.get_frame_jpeg()
     
+    def begin_stop(self) -> None:
+        """End live view streams and tell detectors to stop, without waiting for them."""
+        self.stopping = True
+        for detector in list(self.detectors.values()):
+            detector.begin_stop()
+            
     def stop_all(self):
-        """Stop all detectors."""
+        """Stop all detectors. Safe to call again: ``__del__`` does."""
+        if self._stopped:
+            return
+        self._stopped = True
+        self.begin_stop()
         logger.info(f"Stopping {len(self.detectors)} detectors")
         with self._lock:
             for detector_id, detector in list(self.detectors.items()):

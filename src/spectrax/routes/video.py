@@ -46,3 +46,5 @@ async def generate_frames(detector_manager: Any, detector_id: Optional[str] = No
             b"Content-Type: image/jpeg\r\n\r\n" + frame_bytes + b"\r\n"
         )
         await asyncio.sleep(0.03)
+        if detector_manager.stopping:
+            return

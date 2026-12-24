@@ -8,10 +8,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import signal
 import subprocess
-from contextlib import asynccontextmanager
+import threading
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
-from typing import Any, AsyncIterator, Callable, List, Optional
+from typing import Any, AsyncIterator, Callable, Iterator, List, Optional
 from urllib.parse import quote
 
 from fastapi import FastAPI
@@ -172,6 +174,34 @@ def start_detection_stack(
     return recording_manager, recordings_api, detector_manager
 
 
+@contextmanager
+def _on_exit_signal(callback: Callable[[], None]) -> Iterator[None]:
+    """Run ``callback`` on the event loop when SIGINT/SIGTERM arrives.
+
+    uvicorn waits for open connections before it runs the lifespan shutdown, so
+    endless responses (SSE, MJPEG) must be told to end earlier than that. uvicorn
+    installs its handlers before the lifespan starts; they still run after ours.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        yield  # signals can only be handled in the main thread (e.g. not in TestClient)
+        return
+    loop = asyncio.get_running_loop()
+    previous = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+
+    def handler(sig: int, frame: Any) -> None:
+        loop.call_soon_threadsafe(callback)
+        previous[sig](sig, frame)
+
+    wrapped = [sig for sig, handle in previous.items() if callable(handle)]
+    for sig in wrapped:
+        signal.signal(sig, handler)
+    try:
+        yield
+    finally:
+        for sig in wrapped:
+            signal.signal(sig, previous[sig])
+
+
 def make_production_lifespan(
     settings: SpectraXSettings,
     *,
@@ -187,6 +217,12 @@ def make_production_lifespan(
         recordings_api = None
         detector_manager = None
         event_bus = None
+
+        def begin_shutdown() -> None:
+            if event_bus is not None:
+                event_bus.end_streams()
+            if detector_manager is not None:
+                detector_manager.begin_stop()
 
         app.state.settings = settings
         app.state.recordings_dir = settings.recording.expanded_recordings_dir()
@@ -222,7 +258,8 @@ def make_production_lifespan(
                 app.state.detector_manager = detector_manager
                 app.state.recording_manager = recording_manager
 
-            yield
+            with _on_exit_signal(begin_shutdown):
+                yield
         finally:
             logger.info("Shutting down runtime...")
             if detector_manager is not None:

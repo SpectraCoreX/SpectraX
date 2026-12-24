@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import http.client
 import os
+import re
 import shutil
+import signal
 import stat
+import subprocess
 import sys
 import time
 import types
@@ -399,3 +403,64 @@ def test_start_mediamtx_writes_callback_config_without_passwords(tmp_path, monke
     assert cfg["authHTTPAddress"] == "http://127.0.0.1:8123/internal/mediamtx-auth"
     assert cfg["rtspAddress"] == "127.0.0.1:8554"
     assert cfg["paths"] == {"video/cam1": {"source": "publisher"}}
+
+
+# --- Ctrl+C -------------------------------------------------------------------
+
+_SERVE = """
+import sys
+from pathlib import Path
+import uvicorn
+from spectrax import runtime
+from spectrax.app import create_app
+from spectrax.config import SpectraXSettings
+from spectrax.credentials import create_api_key
+from spectrax.secrets import MemorySecretsStore
+
+class Manager:
+    stopping = False
+    def begin_stop(self): self.stopping = True
+    def get_detector(self, _id): return self
+    def get_frame_jpeg(self, _id): return b"jpeg"
+    def stop_all(self): print("stop_all", flush=True)
+
+runtime.start_detection_stack = lambda *a, **k: (None, None, Manager())
+settings = SpectraXSettings(recording={"recordings_dir": sys.argv[1]})
+store = MemorySecretsStore()
+print("key", create_api_key(store, "t"), flush=True)
+app = create_app(settings=settings, secrets=store,
+                 lifespan=runtime.make_production_lifespan(settings, manage_mediamtx=False))
+uvicorn.run(app, host="127.0.0.1", port=0, timeout_graceful_shutdown=20)
+"""
+
+
+@pytest.mark.parametrize("sig", [signal.SIGINT, signal.SIGTERM])
+def test_signal_ends_open_streams_normally_before_the_graceful_timeout(tmp_path, sig):
+    """Endless responses must end by themselves: uvicorn waits for them first."""
+    log = tmp_path / "log"
+    with log.open("w") as out:
+        proc = subprocess.Popen(
+            [sys.executable, "-u", "-c", _SERVE, str(tmp_path)], stdout=out, stderr=out
+        )
+    try:
+        deadline = time.monotonic() + 15
+        while not (match := re.search(r"127\.0\.0\.1:(\d+) ", log.read_text())):
+            assert proc.poll() is None and time.monotonic() < deadline, log.read_text()
+            time.sleep(0.05)
+        key = re.search(r"key (\S+)", log.read_text())[1]
+        responses = []
+        for path in ("/api/v1/events/stream", "/api/v1/streams/cam/live.mjpeg"):
+            conn = http.client.HTTPConnection("127.0.0.1", int(match[1]), timeout=10)
+            conn.request("GET", path, headers={"Authorization": f"Bearer {key}"})
+            responses.append(conn.getresponse())
+        proc.send_signal(sig)
+        for response in responses:
+            assert response.status == 200
+            response.read()  # raises IncompleteRead if the connection was cut
+        proc.wait(timeout=10)
+    finally:
+        proc.kill()
+        proc.wait()
+    text = log.read_text()
+    assert "stop_all" in text and "Application shutdown complete" in text
+    assert "Traceback" not in text and "Cancel" not in text

@@ -109,6 +109,22 @@ def test_pre_buffer_keeps_only_the_configured_seconds(test_recordings_dir, clock
     assert stats["buffer_size"] == pytest.approx(30, abs=1)
     assert stats["actual_fps"] == pytest.approx(10, rel=0.05)
 
+
+@pytest.mark.recording
+def test_backwards_clock_step_does_not_grow_the_buffer(test_recordings_dir, clock):
+    recorder = RecordingManager(
+        recordings_dir=test_recordings_dir, codec="mp4v", pre_detection_buffer=3
+    )
+    recorder.register_stream("cam", "cam")
+
+    next_frame = _feed(recorder, clock, clock.now, seconds=5)
+    _feed(recorder, clock, next_frame - 600, seconds=20)
+    stats = recorder.get_recording_stats()["stream_info"]["cam"]
+    recorder.stop()
+
+    assert stats["buffer_size"] == pytest.approx(30, abs=1)
+    assert stats["actual_fps"] == pytest.approx(10, rel=0.05)
+
 def create_test_frame(width=640, height=480, text="Test Frame", frame_num=0):
     """Create a test frame with some text."""
     frame = np.zeros((height, width, 3), dtype=np.uint8)

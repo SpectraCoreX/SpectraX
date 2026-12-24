@@ -304,8 +304,9 @@ URLs, Phase 0 tests as the regression net.
 1. ~~Rewrite core docs against Phase 0–2~~ — **done early (2026-08-10):** README,
    ARCHITECTURE, API, CONFIGURATION_GUIDE, routes/README, models/README, deploy.
    Remaining after Phase 3: regenerate API.md from frozen OpenAPI `/api/v1`.
-2. First real external module — e.g. a notifier consuming SSE — as the contract's
-   proof-of-life, in its own repo.
+2. ~~First real external module — e.g. a notifier consuming SSE — as the contract's
+   proof-of-life, in its own repo.~~ — **done**: `SpectraCoreX/spectrax-notifier`, started by
+   `spectrax serve` after `spectrax notifier setup`.
 3. ~~Dashboard incrementally rewritten to consume only `/api/v1`.~~ — **done**: static Next.js
    export from its own repo, shipped in `src/spectrax/web/` and served by FastAPI
    (`routes/pages.py`). The legacy un-versioned routes, templates, CORS setup and the old

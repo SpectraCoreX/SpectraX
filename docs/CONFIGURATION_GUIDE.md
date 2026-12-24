@@ -201,6 +201,19 @@ Generated config when managed: `$SPECTRAX_STATE_DIR/mediamtx.yml`.
 
 ---
 
+## Telegram alerts
+
+`spectrax notifier setup` saves the bot token, the chat, a read API key and the picture choice
+in `$SPECTRAX_STATE_DIR/notifier.env` (mode `0600`). When that file exists and
+`spectrax-notifier` is installed (`pip install -e ".[notifier]"`), `spectrax serve` runs it as
+a child process. If it exits with an error, SpectraX logs that and keeps running.
+
+Optional settings go in the same file and are listed in the
+[notifier README](https://github.com/SpectraCoreX/spectrax-notifier#settings). To turn alerts
+off, delete the file and restart SpectraX.
+
+---
+
 ## Secrets & credentials
 
 | Secret | How to manage |
@@ -208,6 +221,7 @@ Generated config when managed: `$SPECTRAX_STATE_DIR/mediamtx.yml`.
 | Admin dashboard password | `spectrax credentials edit` or `spectrax admin set-password` |
 | API keys | `spectrax apikey create\|list\|revoke` |
 | MediaMTX publisher/viewer | Auto-generated; reveal with `spectrax credentials show-stream`, change with `spectrax credentials edit` |
+| Telegram bot token | `spectrax notifier setup` |
 | Session signing key | Auto-generated in secrets store |
 | Wipe all | `spectrax reset` |
 

@@ -47,6 +47,11 @@ def setup_overlay_path() -> Path:
     return state_dir() / "setup.yml"
 
 
+def notifier_env_path() -> Path:
+    """Settings and secrets of the Telegram notifier, saved by ``spectrax notifier setup``."""
+    return state_dir() / "notifier.env"
+
+
 def default_tls_paths() -> Tuple[Path, Path]:
     """Default MediaMTX TLS key/cert paths at the project root."""
     root = project_root()

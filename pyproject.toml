@@ -24,6 +24,7 @@ dependencies = [
     "python-multipart==0.0.20",
     "pydantic==2.11.4",
     "pydantic-settings==2.9.1",
+    "python-dotenv==1.2.2",
     "Pillow==11.2.1",
     "requests==2.32.3",
     "tqdm==4.67.1",
@@ -39,6 +40,10 @@ cv = [
     "torch==2.7.0",
     "torchvision==0.22.0",
     "numpy==2.2.5",
+]
+# Telegram alerts, started by ``spectrax`` once ``spectrax notifier setup`` has run
+notifier = [
+    "spectrax-notifier @ git+https://github.com/SpectraCoreX/spectrax-notifier@00ad748ca4ccce832636fd9d8799839e7b96afaf",
 ]
 # Alias used by CI docs: core + test tools, no torch
 web-test = []

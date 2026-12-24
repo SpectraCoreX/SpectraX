@@ -18,6 +18,7 @@ from urllib.parse import quote
 
 from fastapi import FastAPI
 
+from spectrax import notifier
 from spectrax.config import SpectraXSettings, host_port, loopback_host, write_cfg
 from spectrax.credentials import get_credentials
 from spectrax.events import EventBus
@@ -213,6 +214,7 @@ def make_production_lifespan(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         mediamtx_proc = None
+        notifier_proc = None
         recording_manager = None
         recordings_api = None
         detector_manager = None
@@ -258,10 +260,17 @@ def make_production_lifespan(
                 app.state.detector_manager = detector_manager
                 app.state.recording_manager = recording_manager
 
+            try:
+                notifier_proc = notifier.launch(settings)
+            except (OSError, ValueError) as e:  # alerts are optional, recording is not
+                logger.error("Could not start the Telegram notifier: %s", e)
+
             with _on_exit_signal(begin_shutdown):
                 yield
         finally:
             logger.info("Shutting down runtime...")
+            if notifier_proc is not None:
+                notifier.stop(notifier_proc)
             if detector_manager is not None:
                 try:
                     detector_manager.stop_all()

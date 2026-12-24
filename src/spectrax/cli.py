@@ -17,7 +17,7 @@ from typing import Annotated, List, Optional
 
 import typer
 
-from spectrax import interactive
+from spectrax import interactive, notifier
 from spectrax.credentials import (
     create_api_key,
     get_admin_password_hash,
@@ -26,7 +26,7 @@ from spectrax.credentials import (
     revoke_api_key,
     set_admin_password,
 )
-from spectrax.paths import setup_overlay_path, state_dir
+from spectrax.paths import notifier_env_path, setup_overlay_path, state_dir
 from spectrax.secrets import select_secrets_store
 from spectrax.utils import show_stream_credentials
 
@@ -38,6 +38,8 @@ app = typer.Typer(
 admin_app = typer.Typer(help="Admin dashboard password management")
 apikey_app = typer.Typer(help="API key management for machine clients")
 credentials_app = typer.Typer(help="Change passwords, reveal stream credentials (TTY)")
+notifier_app = typer.Typer(help="Telegram alerts")
+app.add_typer(notifier_app, name="notifier")
 app.add_typer(admin_app, name="admin")
 app.add_typer(apikey_app, name="apikey")
 app.add_typer(credentials_app, name="credentials")
@@ -150,6 +152,7 @@ def serve(
     typer.echo(f"  Config cameras: {', '.join(settings.cameras)}")
     typer.echo(f"  MediaMTX managed: {manage_mediamtx}")
     typer.echo(f"  Detection: {settings.detection.enabled and not no_detection}")
+    typer.echo(f"  Telegram alerts: {notifier.status()[1]}")
     try:
         creds = get_credentials(store)
     except Exception as e:
@@ -215,6 +218,8 @@ def doctor(
             "Admin password NOT set (run: spectrax admin set-password)",
             fg=typer.colors.YELLOW,
         )
+
+    typer.echo(f"Telegram alerts: {notifier.status()[1]}")
 
     raise typer.Exit(0 if ok else 1)
 
@@ -282,10 +287,12 @@ def quick(
 
 @app.command()
 def reset():
-    """Clear all stored secrets (stream + admin + API keys + session signing key)."""
+    """Clear all stored secrets (stream, admin, API keys, session signing key, Telegram)."""
     reset_creds(select_secrets_store())
+    notifier_env_path().unlink(missing_ok=True)
     typer.echo("🔑 All credentials reset; stream secrets regenerate on next run.")
     typer.echo("   Re-set admin password: spectrax admin set-password")
+    typer.echo("   Set up Telegram alerts again: spectrax notifier setup")
 
 
 @admin_app.command("set-password")
@@ -303,6 +310,18 @@ def admin_set_password(
         typer.secho(str(e), fg=typer.colors.RED)
         raise typer.Exit(1) from e
     typer.secho("Admin password saved. Every browser has to sign in again.", fg=typer.colors.GREEN)
+
+
+@notifier_app.callback()
+def notifier_main():
+    """Telegram alerts."""
+
+
+@notifier_app.command("setup")
+def notifier_setup():
+    """Connect a Telegram bot. Alerts then start together with SpectraX."""
+    interactive.require_interactive()
+    notifier.run_setup(select_secrets_store())
 
 
 @apikey_app.command("create")

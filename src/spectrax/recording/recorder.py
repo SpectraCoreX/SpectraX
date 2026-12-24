@@ -9,6 +9,7 @@ import threading
 import queue
 import cv2
 import numpy as np
+from collections import deque
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Any
 from datetime import datetime, timedelta
@@ -19,6 +20,10 @@ from .db import CREATE_RECORDINGS_TABLE
 logging.basicConfig(level=logging.INFO, 
                     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger('video-recorder')
+
+FPS_WINDOW_SECONDS = 5.0     # Recent frames used to measure a stream's FPS
+MIN_FPS_SPAN_SECONDS = 1.0   # Shorter spans are too noisy, use target_fps instead
+MAX_FRAME_GAP_SECONDS = 2.0  # A longer gap is an outage, not a slow stream
 
 class RecordingManager:
     """Manage video recordings and database operations."""
@@ -76,7 +81,6 @@ class RecordingManager:
         # Runtime state
         self.frame_buffers = {}  # Dict of stream_id -> deque of (timestamp, frame) tuples
         self.active_recordings = {}  # Dict of recording_id -> recording_info
-        self.stream_fps = {}  # Dict of stream_id -> actual FPS
         self.db_conn = None
         self._lock = threading.RLock()
         self.running = False
@@ -152,28 +156,19 @@ class RecordingManager:
             stream_id: Unique identifier for the stream
             stream_name: Human-readable name for the stream
         """
-        from collections import deque
-        
         with self._lock:
-            # Start with estimated buffer size, will adjust based on actual FPS
-            estimated_buffer_size = self.pre_detection_buffer * self.target_fps
             self.frame_buffers[stream_id] = {
-                'buffer': deque(maxlen=estimated_buffer_size),
+                'buffer': deque(),
+                'frame_times': deque(),  # Timestamps for measuring FPS
                 'name': stream_name,
                 'last_recording': 0,
                 'recording_in_progress': False,
                 'last_detection_time': 0,
                 'timer_lock': threading.Lock(),
-                'cooldown_timer': None,
-                'frame_count': 0,
-                'fps_start_time': time.time(),
-                'actual_fps': self.target_fps,
-                'last_fps_update': time.time()
+                'cooldown_timer': None
             }
-            # Initialize FPS tracking
-            self.stream_fps[stream_id] = self.target_fps
             # Silent - not needed in output
-            # logger.info(f"Registered stream {stream_id} ({stream_name}) for recording with {estimated_buffer_size} frame buffer")
+            # logger.info(f"Registered stream {stream_id} ({stream_name}) for recording")
             
     def unregister_stream(self, stream_id: str):
         """Unregister a stream from recording.
@@ -203,34 +198,22 @@ class RecordingManager:
                 
             stream_info = self.frame_buffers[stream_id]
             
-            # Update FPS calculation
-            stream_info['frame_count'] += 1
-            current_time = time.time()
+            buffer = stream_info['buffer']
+            frame_times = stream_info['frame_times']
             
-            # Calculate actual FPS every 5 seconds
-            if current_time - stream_info['last_fps_update'] >= 5.0:
-                time_elapsed = current_time - stream_info['fps_start_time']
-                if time_elapsed > 0:
-                    actual_fps = stream_info['frame_count'] / time_elapsed
-                    stream_info['actual_fps'] = actual_fps
-                    self.stream_fps[stream_id] = actual_fps
-                    
-                    # Adjust buffer size based on actual FPS
-                    new_buffer_size = int(self.pre_detection_buffer * actual_fps)
-                    if new_buffer_size != stream_info['buffer'].maxlen:
-                        # Create new buffer with correct size
-                        from collections import deque
-                        old_buffer = list(stream_info['buffer'])
-                        stream_info['buffer'] = deque(old_buffer[-new_buffer_size:], maxlen=new_buffer_size)
-                        logger.info(f"Adjusted buffer size for {stream_id}: {new_buffer_size} frames (FPS: {actual_fps:.1f})")
-                    
-                    # Reset counters
-                    stream_info['frame_count'] = 0
-                    stream_info['fps_start_time'] = current_time
-                    stream_info['last_fps_update'] = current_time
+            # Start over after an outage or a backwards clock step
+            if frame_times and not 0 <= timestamp - frame_times[-1] <= MAX_FRAME_GAP_SECONDS:
+                buffer.clear()
+                frame_times.clear()
+            
+            frame_times.append(timestamp)
+            while timestamp - frame_times[0] > FPS_WINDOW_SECONDS:
+                frame_times.popleft()
             
             # Make a copy of the frame to avoid reference issues
-            stream_info['buffer'].append((timestamp, frame.copy()))
+            buffer.append((timestamp, frame.copy()))
+            while buffer and timestamp - buffer[0][0] >= self.pre_detection_buffer:
+                buffer.popleft()
             
             # If we're currently recording for this stream, add the frame to the recording
             if stream_info['recording_in_progress']:
@@ -246,6 +229,14 @@ class RecordingManager:
                             logger.error(f"Error writing frame to recording {recording_id}: {e}")
                             # If writing fails, finalize the recording
                             self._finalize_recording(recording_id)
+                
+    def _measure_fps(self, stream_info: Dict) -> float:
+        """Return the stream's recent FPS, or target_fps with too little data."""
+        frame_times = stream_info['frame_times']
+        span = frame_times[-1] - frame_times[0] if frame_times else 0
+        if span < MIN_FPS_SPAN_SECONDS:
+            return self.target_fps
+        return (len(frame_times) - 1) / span
                 
     def handle_detection(self, stream_id: str, objects: List[Dict], confidence: float, frame: np.ndarray):
         """Handle an object detection event and possibly start or continue recording.
@@ -338,7 +329,7 @@ class RecordingManager:
             height, width = frame.shape[:2]
             
             # Use actual FPS for this stream
-            actual_fps = self.stream_fps.get(stream_id, self.target_fps)
+            actual_fps = self._measure_fps(stream_info)
             
             # Create a video writer with actual FPS
             writer = cv2.VideoWriter(
@@ -384,7 +375,8 @@ class RecordingManager:
                 'writer': writer,
                 'file_path': video_path,
                 'thumbnail_path': thumbnail_path,
-                'frame_count': len(stream_info['buffer']),
+                'fps': actual_fps,
+                'frame_count': buffer_frames_written + 1,  # +1 for the detection frame
                 'objects': objects,
                 'confidence': confidence,
                 'tracker_ids': tracker_ids
@@ -480,9 +472,8 @@ class RecordingManager:
             writer = recording['writer']
             writer.release()
             
-            # Calculate duration
-            end_time = time.time()
-            duration = end_time - recording['start_time']
+            # Length of the file, including the pre-detection footage
+            duration = recording['frame_count'] / recording['fps']
             
             # Reset stream recording flag
             if stream_id in self.frame_buffers:
@@ -561,8 +552,7 @@ class RecordingManager:
                 stats['stream_info'][stream_id] = {
                     'name': stream_info['name'],
                     'buffer_size': len(stream_info['buffer']),
-                    'max_buffer_size': stream_info['buffer'].maxlen,
-                    'actual_fps': stream_info.get('actual_fps', self.target_fps),
+                    'actual_fps': self._measure_fps(stream_info),
                     'recording_in_progress': stream_info['recording_in_progress']
                 }
             

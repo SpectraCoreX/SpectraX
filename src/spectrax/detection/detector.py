@@ -370,7 +370,7 @@ class RTSPObjectDetector:
         
         # Throttled detection.started / detection.updated (see EventBus.detection)
         if detections_list and self.event_bus:
-            self.event_bus.detection(self.detector_id, detections_list)
+            self.event_bus.detection(self.detector_id, detections_list, self.get_name())
         
         return annotated_frame, detections_list
     
@@ -469,7 +469,7 @@ class RTSPObjectDetector:
                 self.event_bus.publish(
                     "stream.online" if online else "stream.offline",
                     self.detector_id,
-                    {"name": self.get_name()},
+                    {"name": self.get_name(), "stream_name": self.get_name()},
                 )
             except Exception:
                 # Never let an event-log failure kill the capture thread.

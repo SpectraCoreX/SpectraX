@@ -95,7 +95,7 @@ class EventBus:
                     del self._subs[queue]
         return event
 
-    def detection(self, stream_id: str, objects: list[dict]) -> Optional[str]:
+    def detection(self, stream_id: str, objects: list[dict], stream_name: str) -> Optional[str]:
         """Publish ``detection.started`` / throttled ``detection.updated``; return the type sent.
 
         A gap longer than ``DETECTION_UPDATE_SECONDS`` without detections starts a new run.
@@ -110,7 +110,7 @@ class EventBus:
             type_ = None
         self._detection_state[stream_id] = (now, now if type_ else last_emit)
         if type_:
-            self.publish(type_, stream_id, {"objects": objects})
+            self.publish(type_, stream_id, {"objects": objects, "stream_name": stream_name})
         return type_
 
     def prune(self) -> int:

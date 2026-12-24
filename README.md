@@ -114,6 +114,8 @@ Start with `spectrax doctor`. It checks the installation and shows the config fi
 | Login returns 503 | No dashboard password is set. Run `spectrax setup` |
 | Detection is slow | Set `detection.model` to `yolov8n.pt`, the fastest model |
 
+The server log has a `MediaMTX auth denied` line for each refused login, and `camera=unknown` in it means the camera name is wrong.
+
 ## Install options
 
 | Command | Use |

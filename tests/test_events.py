@@ -80,7 +80,7 @@ async def test_slow_subscriber_is_dropped_without_blocking(test_db_path):
 def test_detection_throttle(bus):
     clock = iter([0.0, 1.0, 5.5, 6.0, 30.0])
     bus._clock = lambda: next(clock)
-    types = [bus.detection("cam1", [{"class": "person"}]) for _ in range(5)]
+    types = [bus.detection("cam1", [{"class": "person"}], "Cam One") for _ in range(5)]
     assert types == [
         "detection.started",  # t=0 first sighting
         None,  # t=1 throttled

@@ -187,14 +187,15 @@ async def test_detection_lands_in_db_and_reaches_sse_client(app, bus, test_db_pa
     """PLAN Phase 3 item 5: a detector-thread detection -> events row -> SSE frame."""
     objects = [{"class": "person", "confidence": 0.91, "bbox": [1, 2, 30, 40]}]
     _, _, frames = await read_sse(
-        app, _auth(app), 1, during=lambda: bus.detection("cam1", objects)
+        app, _auth(app), 1, during=lambda: bus.detection("cam1", objects, "Cam One")
     )
+    data = {"objects": objects, "stream_name": "Cam One"}
     with sqlite3.connect(test_db_path) as conn:
         rows = conn.execute("SELECT id, type, stream_id, data FROM events").fetchall()
-    assert rows == [(1, "detection.started", "cam1", json.dumps({"objects": objects}))]
+    assert rows == [(1, "detection.started", "cam1", json.dumps(data))]
     (frame,) = frames
     assert (frame["id"], frame["event"]) == ("1", "detection.started")
-    assert frame["data"]["data"] == {"objects": objects}
+    assert frame["data"]["data"] == data
 
 
 # --- SSE generator: replay/live boundary ----------------------------------

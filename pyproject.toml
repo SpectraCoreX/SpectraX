@@ -43,7 +43,7 @@ cv = [
 ]
 # Telegram alerts, started by ``spectrax`` once ``spectrax notifier setup`` has run
 notifier = [
-    "spectrax-notifier @ git+https://github.com/SpectraCoreX/spectrax-notifier@00ad748ca4ccce832636fd9d8799839e7b96afaf",
+    "spectrax-notifier @ git+https://github.com/SpectraCoreX/spectrax-notifier@ec383ed4c85225f99619be34f92ab5d9fb664149",
 ]
 # Alias used by CI docs: core + test tools, no torch
 web-test = []

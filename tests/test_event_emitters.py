@@ -623,10 +623,10 @@ def test_connection_failure_is_not_reported_while_stopping(monkeypatch, caplog):
     monkeypatch.setattr(detector_module.cv2, "VideoCapture", _RefusedCapture)
     detector = detector_module.RTSPObjectDetector("rtsp://u:p@host/cam1")
     assert detector._connect_to_stream() is False
-    assert caplog.text.count("Failed to connect") == 1
+    assert caplog.text.count("is not available") == 1
     detector.begin_stop()
     assert detector._connect_to_stream() is False
-    assert caplog.text.count("Failed to connect") == 1
+    assert caplog.text.count("is not available") == 1
 
 
 def test_stopping_saves_the_clip_in_progress_and_does_the_work_once(

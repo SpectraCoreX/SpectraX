@@ -9,6 +9,7 @@ import sqlite3
 import threading
 import time
 import types
+from datetime import datetime
 
 import pytest
 
@@ -237,6 +238,93 @@ def _decode(jpeg):
     return cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
 
 
+# --- clip speed -------------------------------------------------------------
+
+
+def _record_from(monkeypatch, recordings_dir, frames):
+    """Run the capture loop on (arrival time, stream position) pairs; None is a lost connection.
+
+    Returns the recorder and the stream id. No real time passes.
+    """
+    from spectrax.detection import detector as detector_module
+    from spectrax.detection.config import DetectorConfig
+    from spectrax.recording import recorder as recorder_module
+
+    arrival = types.SimpleNamespace(now=0.0)
+    monkeypatch.setattr(
+        recorder_module, "time", types.SimpleNamespace(time=lambda: arrival.now)
+    )
+    recorder = RecordingManager(recordings_dir=recordings_dir, codec="mp4v")
+    detector = detector_module.RTSPObjectDetector(
+        "rtsp://u:p@host/cam1", DetectorConfig(detect=False, resolution=None), recorder
+    )
+    remaining = list(frames)
+
+    class Capture(_LiveCapture):
+        def read(self):
+            frame = remaining.pop(0)
+            detector.running = bool(remaining)
+            if frame is None:
+                return False, None
+            arrival.now, self.position = frame
+            return True, _grey(0)
+
+        def get(self, prop):
+            return self.position * 1000 if prop == cv2.CAP_PROP_POS_MSEC else 0.0
+
+    monkeypatch.setattr(detector_module.cv2, "VideoCapture", Capture)
+    monkeypatch.setattr(detector._stop_event, "wait", lambda _seconds: False)
+    recorder.register_stream(detector.detector_id, "cam1")
+    detector.running = True
+    detector._capture_loop()
+    return recorder, detector.detector_id
+
+
+def test_clip_has_the_camera_speed_when_frames_arrive_in_a_burst(
+    test_recordings_dir, monkeypatch
+):
+    # 15 fps; the first 36 frames arrive at once
+    frames = [(1000 + max(0, i - 35) / 15, 0.5 + i / 15) for i in range(60)]
+    recorder, stream = _record_from(monkeypatch, test_recordings_dir, frames)
+    recorder.handle_detection(stream, [{"class": "person", "confidence": 0.9}], 0.9, _grey(0))
+    (recording_id,) = recorder.active_recordings
+    recorder._finalize_recording(recording_id)
+    started, path, duration = recorder.db_conn.execute(
+        "SELECT timestamp, file_path, duration FROM recordings"
+    ).fetchone()
+    recorder.stop()
+
+    monkeypatch.undo()  # the real VideoCapture, to read the file
+    capture = cv2.VideoCapture(path)
+    fps = capture.get(cv2.CAP_PROP_FPS)
+    count = capture.get(cv2.CAP_PROP_FRAME_COUNT)
+    capture.release()
+    assert fps == pytest.approx(15, rel=0.02)
+    assert count == 61  # and the detection's own frame
+    assert duration == pytest.approx(count / fps, abs=0.05)
+    # The date stays wall clock, not stream position
+    assert datetime.fromisoformat(started).timestamp() == pytest.approx(frames[-1][0])
+
+
+def test_stream_without_positions_is_timed_by_arrival(test_recordings_dir, monkeypatch):
+    frames = [(1000 + i / 10, 0.0) for i in range(30)]
+    recorder, stream = _record_from(monkeypatch, test_recordings_dir, frames)
+    stats = recorder.get_recording_stats()["stream_info"][stream]
+    recorder.stop()
+    assert stats["buffer_size"] == 30
+    assert stats["actual_fps"] == pytest.approx(10)
+
+
+def test_reconnect_starts_the_pre_buffer_over(test_recordings_dir, monkeypatch):
+    before = [(1000 + i / 10, 3 + i / 10) for i in range(30)]
+    after = [(1003 + i / 10, 0.2 + i / 10) for i in range(15)]
+    recorder, stream = _record_from(monkeypatch, test_recordings_dir, [*before, None, *after])
+    stats = recorder.get_recording_stats()["stream_info"][stream]
+    recorder.stop()
+    assert stats["buffer_size"] == 15
+    assert stats["actual_fps"] == pytest.approx(10)
+
+
 # --- live view --------------------------------------------------------------
 
 
@@ -397,6 +485,9 @@ class _LiveCapture(_RefusedCapture):
 
     def isOpened(self):
         return True
+
+    def get(self, _property):
+        return 0.0
 
     def read(self):
         time.sleep(0.02)

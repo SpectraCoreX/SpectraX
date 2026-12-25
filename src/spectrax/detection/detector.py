@@ -300,6 +300,8 @@ class RTSPObjectDetector:
                 if not self._stop_event.wait(1):
                     self._connect_to_stream()
                 continue
+            # Time in the stream: frames arrive in bursts, for example on connect
+            position = self.cap.get(cv2.CAP_PROP_POS_MSEC) / 1000
             self._set_online(True)
                 
             # Resize frame if needed (maintaining aspect ratio)
@@ -317,7 +319,9 @@ class RTSPObjectDetector:
             
             # Send frame to recording manager buffer if available
             if self.recording_manager and frame is not None:
-                self.recording_manager.add_frame(self.detector_id, frame.copy())
+                self.recording_manager.add_frame(
+                    self.detector_id, frame.copy(), position if position > 0 else None
+                )
             
             if not self.config.detect:
                 continue

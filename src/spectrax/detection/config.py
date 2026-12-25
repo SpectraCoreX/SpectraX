@@ -94,6 +94,9 @@ class TrackingConfig:
 class DetectorConfig:
     """Configuration for RTSP object detector."""
     
+    # False: only show the camera, without model, tracking or recording
+    detect: bool = True
+
     # Model settings
     model_path: str = "yolov8n.pt"
     confidence: float = 0.5
@@ -121,7 +124,7 @@ class DetectorConfig:
         appearance = settings.appearance.model_dump()
         annotator_config = AnnotatorConfig.from_appearance_config(appearance)
         tracking = TrackingConfig(
-            enabled=det.tracking.enabled,
+            enabled=det.enabled and det.tracking.enabled,
             track_thresh=det.tracking.track_thresh,
             track_buffer=det.tracking.track_buffer,
             match_thresh=det.tracking.match_thresh,
@@ -130,6 +133,7 @@ class DetectorConfig:
         # None = all classes (empty list for detector internals)
         filter_classes = list(det.filters.classes) if det.filters.classes else []
         return cls(
+            detect=det.enabled,
             model_path=det.model,
             confidence=det.confidence,
             resolution=(det.resolution.width, det.resolution.height),

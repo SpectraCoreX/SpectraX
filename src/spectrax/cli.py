@@ -90,7 +90,8 @@ def serve(
         bool, typer.Option("--no-mediamtx", help="Do not spawn MediaMTX (use external unit)")
     ] = False,
     no_detection: Annotated[
-        bool, typer.Option("--no-detection", help="Skip detector/recording stack (API only)")
+        bool,
+        typer.Option("--no-detection", help="Skip cameras, detection and recording (API only)"),
     ] = False,
 ):
     """Start SpectraX (API is the main process; lifespan owns MediaMTX + detectors)."""

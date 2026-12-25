@@ -57,7 +57,8 @@ class RTSPObjectDetector:
         self.model = None
         self.cap = None
         self.frame_buffer = queue.Queue(maxsize=self.buffer_size)
-        self.latest_frame = None
+        self.live_frame = None  # newest camera frame; never modified after assignment
+        self.latest_frame = None  # newest processed frame, with its boxes
         self.running = False
         self._stop_event = threading.Event()  # wakes the capture loop from its waits
         self.processing_thread = None
@@ -86,8 +87,7 @@ class RTSPObjectDetector:
         
     def load_model(self) -> None:
         """Load YOLO model and run it once, which fixes the device for later calls."""
-        width, height = self.resolution or (640, 640)
-        blank = np.zeros((height, width, 3), dtype=np.uint8)
+        blank = self._blank_frame()
         # None lets ultralytics choose: CUDA, else CPU. It never chooses the Mac GPU itself.
         device = "mps" if torch.backends.mps.is_available() else None
         try:
@@ -114,19 +114,19 @@ class RTSPObjectDetector:
         if self.running:
             return
             
-        if self.model is None:
+        if self.config.detect and self.model is None:
             self.load_model()
             
         self.running = True
         self._stop_event.clear()
         self.capture_thread = threading.Thread(target=self._capture_loop)
-        self.processing_thread = threading.Thread(target=self._processing_loop)
-        
         self.capture_thread.daemon = True
-        self.processing_thread.daemon = True
-        
         self.capture_thread.start()
-        self.processing_thread.start()
+        
+        if self.config.detect:
+            self.processing_thread = threading.Thread(target=self._processing_loop)
+            self.processing_thread.daemon = True
+            self.processing_thread.start()
         
         # Register with recording manager if available
         if self.recording_manager:
@@ -179,6 +179,7 @@ class RTSPObjectDetector:
             self.cap = None
             
         # Reset state
+        self.live_frame = None
         self.latest_frame = None
         self.detections = []
         self.fps = 0
@@ -300,6 +301,7 @@ class RTSPObjectDetector:
             # Resize frame if needed (maintaining aspect ratio)
             if self.resolution:
                 frame = self._resize_with_aspect_ratio(frame, self.resolution)
+            self.live_frame = frame
                 
             # Update FPS counter
             current_time = time.time()
@@ -312,6 +314,9 @@ class RTSPObjectDetector:
             # Send frame to recording manager buffer if available
             if self.recording_manager and frame is not None:
                 self.recording_manager.add_frame(self.detector_id, frame.copy())
+            
+            if not self.config.detect:
+                continue
             
             # Add to buffer, drop frames if buffer is full
             try:
@@ -501,15 +506,19 @@ class RTSPObjectDetector:
                 logger.exception("Failed to publish stream event")
     
     def get_frame_jpeg(self) -> bytes:
-        """Get the latest processed frame as JPEG bytes."""
-        if self.latest_frame is None:
-            # Return a blank frame
-            blank = np.zeros((self.resolution[1], self.resolution[0], 3), dtype=np.uint8)
-            _, buffer = cv2.imencode('.jpg', blank)
-            return buffer.tobytes()
-            
-        _, buffer = cv2.imencode('.jpg', self.latest_frame)
+        """Get the latest processed frame, else the newest camera frame, as JPEG bytes."""
+        frame = self.latest_frame
+        if frame is None:
+            frame = self.live_frame
+        if frame is None:
+            frame = self._blank_frame()
+        _, buffer = cv2.imencode('.jpg', frame)
         return buffer.tobytes()
+        
+    def _blank_frame(self) -> np.ndarray:
+        """Black frame in the configured resolution."""
+        width, height = self.resolution or (640, 640)
+        return np.zeros((height, width, 3), dtype=np.uint8)
         
     def get_status(self) -> Dict:
         """Get detector status information."""
@@ -518,7 +527,7 @@ class RTSPObjectDetector:
             "online": self._online,
             "fps": self.fps,
             "source": self._mask_credentials(self.source_url),
-            "model": self.model_path,
+            "model": self.model_path if self.config.detect else "",
             "resolution": self.resolution,
             "detections": len(self.detections),
             "buffer_usage": self.frame_buffer.qsize() / self.buffer_size,
@@ -585,10 +594,11 @@ class DetectorManager:
             detector.detector_id = detector_id
             
             # Reuse model if already loaded
-            if detector.model_path not in self.model_cache:
-                detector.load_model()
-                self.model_cache[detector.model_path] = detector.model
-            detector.model = self.model_cache[detector.model_path]
+            if config.detect:
+                if detector.model_path not in self.model_cache:
+                    detector.load_model()
+                    self.model_cache[detector.model_path] = detector.model
+                detector.model = self.model_cache[detector.model_path]
             
             detector.start()
             self.detectors[detector_id] = detector

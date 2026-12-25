@@ -184,6 +184,57 @@ def test_two_cameras_share_one_loaded_model(monkeypatch):
     assert [entry for entry in log if entry != "capture"] == [(1, "mps", (540, 960, 3))]
 
 
+# --- detection off ----------------------------------------------------------
+
+
+def test_tracking_needs_detection():
+    from spectrax.config import SpectraXSettings
+    from spectrax.detection.config import DetectorConfig
+
+    on, off = (
+        DetectorConfig.from_settings(SpectraXSettings(detection={"enabled": enabled}))
+        for enabled in (True, False)
+    )
+    assert (on.detect, on.tracking.enabled) == (True, True)
+    assert (off.detect, off.tracking.enabled) == (False, False)
+
+
+def test_camera_without_detection_shows_its_frames(test_recordings_dir, monkeypatch):
+    from spectrax.detection import detector as detector_module
+    from spectrax.detection.config import DetectorConfig
+
+    class GreyCapture(_LiveCapture):
+        def read(self):
+            time.sleep(0.02)
+            return True, np.full((48, 64, 3), 200, dtype=np.uint8)
+
+    def no_model(_path):
+        raise AssertionError("YOLO was loaded")
+
+    monkeypatch.setattr(detector_module.cv2, "VideoCapture", GreyCapture)
+    monkeypatch.setattr(detector_module, "YOLO", no_model)
+    recorder = RecordingManager(recordings_dir=test_recordings_dir, codec="mp4v")
+    bus = EventBus(recorder.get_database_path())
+    manager = detector_module.DetectorManager(recording_manager=recorder, event_bus=bus)
+    config = DetectorConfig(detect=False, resolution=(64, 48))
+    camera = manager.add_detector("rtsp://u:p@host/cam1", config, enable_recording=False)
+    detector = manager.get_detector(camera)
+    _wait_for(lambda: detector.live_frame is not None)
+
+    assert _decode(manager.get_frame_jpeg(camera)).min() > 190
+    status = detector.get_status()
+    assert (status["online"], status["model"], status["buffer_usage"]) == (True, "", 0)
+    assert [(e["type"], e["stream_id"]) for e in bus.query()] == [("stream.online", camera)]
+    assert recorder.frame_buffers == {}
+    manager.stop_all()
+    assert not _decode(detector.get_frame_jpeg()).any()  # no old picture after a stop
+    bus.close()
+
+
+def _decode(jpeg):
+    return cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+
+
 # --- shutdown -------------------------------------------------------------
 
 

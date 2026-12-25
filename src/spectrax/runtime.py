@@ -147,26 +147,23 @@ def start_detection_stack(
             db_connection=recording_manager.get_database_connection()
         )
 
-    detector_manager = None
-    if settings.detection.enabled:
-        detector_manager = DetectorManager(
-            recording_manager=recording_manager, event_bus=event_bus
+    # Without detection the cameras still run, for the live view only.
+    detector_manager = DetectorManager(recording_manager=recording_manager, event_bus=event_bus)
+    detector_config = DetectorConfig.from_settings(settings)
+
+    if rtsp_urls is None:
+        if store is None:
+            raise ValueError("start_detection_stack needs store or rtsp_urls")
+        rtsp_urls = build_viewer_rtsp_urls(settings, get_credentials(store))
+        configure_loopback_capture()
+    for url in rtsp_urls:
+        detector_manager.add_detector(
+            source_url=url,
+            config=detector_config,
+            enable_recording=settings.detection.enabled and settings.recording.enabled,
         )
-        detector_config = DetectorConfig.from_settings(settings)
 
-        if rtsp_urls is None:
-            if store is None:
-                raise ValueError("start_detection_stack needs store or rtsp_urls")
-            rtsp_urls = build_viewer_rtsp_urls(settings, get_credentials(store))
-            configure_loopback_capture()
-        for url in rtsp_urls:
-            detector_manager.add_detector(
-                source_url=url,
-                config=detector_config,
-                enable_recording=settings.recording.enabled,
-            )
-
-    # If recording without detection, still expose API for existing files
+    # With recording off, still expose API for existing files
     if recordings_api is None and Path(recordings_dir).exists():
         db_path = Path(recordings_dir) / "recordings.db"
         if db_path.is_file():
@@ -251,11 +248,16 @@ def make_production_lifespan(
             # loop retries every detection.stream.reconnect_interval seconds, so it
             # connects once the server is up. Cameras publishing early retry likewise.
 
-            if start_detection and (settings.detection.enabled or settings.recording.enabled):
-                logger.info("Starting detection/recording stack...")
-                recording_manager, recordings_api, detector_manager = start_detection_stack(
-                    settings, store=app.state.secrets, event_bus=event_bus
-                )
+            if start_detection:
+                logger.info("Starting cameras...")
+                try:
+                    recording_manager, recordings_api, detector_manager = start_detection_stack(
+                        settings, store=app.state.secrets, event_bus=event_bus
+                    )
+                except ModuleNotFoundError as e:
+                    if settings.detection.enabled or settings.recording.enabled:
+                        raise
+                    logger.warning("No cameras: the live view needs the `cv` extra (%s)", e)
                 app.state.recordings_api = recordings_api
                 app.state.detector_manager = detector_manager
                 app.state.recording_manager = recording_manager

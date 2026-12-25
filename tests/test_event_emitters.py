@@ -461,6 +461,28 @@ def test_only_the_newest_waiting_frame_is_processed(monkeypatch):
     assert detector.frame_buffer.empty()
 
 
+def test_slow_detection_loses_the_oldest_waiting_frames():
+    from spectrax.detection.config import DetectorConfig
+    from spectrax.detection.detector import RTSPObjectDetector
+
+    detector = RTSPObjectDetector(
+        "rtsp://u:p@host/cam1", DetectorConfig(buffer_size=2, resolution=None)
+    )
+
+    class Capture(_LiveCapture):
+        frames = iter((1, 2, 3, 4))
+
+        def read(self):
+            value = next(self.frames)
+            detector.running = value < 4
+            return True, _grey(value)
+
+    detector.cap = Capture()
+    detector.running = True
+    detector._capture_loop()
+    assert [detector.frame_buffer.get_nowait()[0, 0, 0] for _ in range(2)] == [3, 4]
+
+
 # --- shutdown -------------------------------------------------------------
 
 

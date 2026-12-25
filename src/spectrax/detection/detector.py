@@ -326,12 +326,13 @@ class RTSPObjectDetector:
             if not self.config.detect:
                 continue
             
-            # Add to buffer, drop frames if buffer is full
-            try:
-                self.frame_buffer.put(frame, block=False)
-            except queue.Full:
-                # Skip this frame if buffer is full
-                pass
+            # Add to buffer, drop the oldest frame if buffer is full
+            if self.frame_buffer.full():
+                try:
+                    self.frame_buffer.get_nowait()
+                except queue.Empty:
+                    pass  # the processing thread took it
+            self.frame_buffer.put_nowait(frame)  # only this thread adds frames
                 
     def _processing_loop(self) -> None:
         """Process frames with object detection."""

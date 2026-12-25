@@ -27,6 +27,7 @@ network:
 # ============================================================
 detection:
   # Enable/disable object detection
+  # false = live view only: no detection and no new recordings
   enabled: true
   
   # Web dashboard port
@@ -54,7 +55,7 @@ detection:
   # buffer_size: 100
   # reconnect_interval: 10
   stream:
-    buffer_size: 10          # Frame buffer size (higher = smoother but more latency)
+    buffer_size: 10          # Frames that can wait for detection (no effect on the live view)
     reconnect_interval: 5    # Seconds between reconnection attempts
   
   # Detection filtering
@@ -79,7 +80,7 @@ detection:
     # Objects below this confidence won't be tracked
     track_thresh: 0.25
     
-    # Number of frames to buffer when a track is lost
+    # Number of processed frames to buffer when a track is lost
     # Higher = tracks persist longer when object is temporarily occluded
     track_buffer: 30
     

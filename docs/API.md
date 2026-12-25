@@ -139,7 +139,14 @@ Notes:
 - Unknown stream ids return `404`.
 - `/system/health` reports `degraded` when the detector manager or recordings DB is not wired,
   or when any configured camera is offline (`streams_online` < `streams_total`). Each stream
-  also reports `online`.
+  also reports `online`. `detectors` means that the cameras are running, also with
+  `detection.enabled: false`; it is `false` with `serve --no-detection` or without the `cv` extra.
+- With `detection.enabled: false` the streams, `live.mjpeg` and `snapshot.jpg` keep working. Each
+  stream then reports `model: ""`, `detections: 0`, `buffer_usage: 0` and `tracking_enabled: false`.
+- `live.mjpeg` shows the newest camera frame with the boxes of the latest processed frame, so on a
+  moving object they can be slightly behind. Boxes older than 2 seconds are not drawn.
+- `snapshot.jpg` is the latest processed frame with its own boxes. Without detection, or before
+  the first processed frame, it is the newest camera frame.
 - Clips are served only from the recordings directory, and only as `.mp4`, `.webm`, `.jpg`,
   `.jpeg` or `.png`.
 

@@ -52,6 +52,38 @@ def _describe(port: int, auth: str | None = None) -> str:
         return s.recv(4096).decode(errors="replace")
 
 
+def test_camera_connecting_during_startup_is_not_refused(tmp_path):
+    """After a refusal some camera apps give up, so the auth check must wait for the core."""
+    from spectrax.cli import _listen
+
+    app = create_test_app()
+    core_port, rtsp_port = _free_port(), _free_port()
+    cfg = create_config("127.0.0.1", [CAM], core_port)
+    cfg.update(rtspAddress=f"127.0.0.1:{rtsp_port}", hls=False)
+    cfg_path = tmp_path / "mediamtx.yml"
+    cfg_path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    creds = get_credentials(app.state.secrets)
+    server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
+
+    with _listen("127.0.0.1", core_port) as sock:
+        proc = subprocess.Popen(
+            ["mediamtx", str(cfg_path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+        try:
+            _wait_port(rtsp_port)
+            slow_start = threading.Timer(1.0, thread.start)
+            slow_start.start()
+            reply = _describe(rtsp_port, f"{creds['read_user']}:{creds['read_pass']}")
+            slow_start.join()
+        finally:
+            proc.terminate()
+            proc.wait(timeout=5)
+            server.should_exit = True
+            thread.join(timeout=5)
+    assert "404" in reply.splitlines()[0]  # allowed; nobody publishes
+
+
 @pytest.fixture
 def stack(tmp_path):
     app = create_test_app()

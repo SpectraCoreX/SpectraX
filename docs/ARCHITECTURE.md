@@ -64,11 +64,12 @@ spectrax serve --config config/spectrax.yml
 ```
 
 - **Main process:** uvicorn + FastAPI.
-- **Lifespan startup:** secrets/settings → optional MediaMTX child → recording DB → detectors →
+- **Lifespan startup:** secrets/settings → recording DB → detectors → optional MediaMTX child →
   optional `spectrax-notifier` child.
-  uvicorn accepts requests only after startup returns, so MediaMTX's auth callback is
-  unreachable while detectors make their first RTSP attempt; that attempt is denied and the
-  capture loop retries every `detection.stream.reconnect_interval` seconds.
+  `serve` opens its port before startup, so an auth request that MediaMTX sends early waits for
+  the answer instead of failing: some camera apps give up after one refusal. MediaMTX starts
+  after the model is loaded, to keep that wait below its timeout. The detectors' first RTSP
+  attempt fails; the capture loop retries every `detection.stream.reconnect_interval` seconds.
 - **Lifespan shutdown:** stop the notifier → stop detectors → close DB → terminate MediaMTX.
 - No daemon-thread API server; no `os._exit` watchdog.
 

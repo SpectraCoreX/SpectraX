@@ -236,18 +236,6 @@ def make_production_lifespan(
             event_bus.prune()  # the recorder's hourly cleanup loop prunes after this
             app.state.event_bus = event_bus
 
-            if manage_mediamtx and settings.mediamtx.managed:
-                logger.info("Starting managed MediaMTX...")
-                mediamtx_proc = start_mediamtx_for_settings(settings)
-                app.state.mediamtx_process = mediamtx_proc
-                await asyncio.sleep(1.0)  # let MediaMTX open its listeners
-
-            # MediaMTX authenticates every connection via /internal/mediamtx-auth,
-            # but uvicorn only accepts requests after this lifespan startup returns.
-            # A detector's first RTSP attempt can therefore be denied; its capture
-            # loop retries every detection.stream.reconnect_interval seconds, so it
-            # connects once the server is up. Cameras publishing early retry likewise.
-
             if start_detection:
                 logger.info("Starting cameras...")
                 try:
@@ -261,6 +249,16 @@ def make_production_lifespan(
                 app.state.recordings_api = recordings_api
                 app.state.detector_manager = detector_manager
                 app.state.recording_manager = recording_manager
+
+            # Last of the slow steps: loading the model takes seconds. MediaMTX asks
+            # /internal/mediamtx-auth about each camera that connects. ``serve`` has the port
+            # open, so the question waits, but only until MediaMTX's 10 s timeout. A detector's
+            # first RTSP attempt fails before this; its capture loop retries every
+            # detection.stream.reconnect_interval seconds.
+            if manage_mediamtx and settings.mediamtx.managed:
+                logger.info("Starting managed MediaMTX...")
+                mediamtx_proc = start_mediamtx_for_settings(settings)
+                app.state.mediamtx_process = mediamtx_proc
 
             try:
                 notifier_proc = notifier.launch(settings)

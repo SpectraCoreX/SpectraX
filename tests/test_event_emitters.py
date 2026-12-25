@@ -609,7 +609,7 @@ def _start_manager(monkeypatch, capture, recorder=None, bus=None):
 def test_detector_waiting_to_reconnect_stops_at_once(monkeypatch, caplog):
     caplog.set_level("INFO")
     manager, detector = _start_manager(monkeypatch, _RefusedCapture)
-    _wait_for(lambda: "Reconnecting in" in caplog.text)
+    _wait_for(lambda: "Trying again in" in caplog.text)
     manager.begin_stop()
     detector.capture_thread.join(timeout=1.0)
     assert not detector.capture_thread.is_alive()
@@ -623,10 +623,10 @@ def test_connection_failure_is_not_reported_while_stopping(monkeypatch, caplog):
     monkeypatch.setattr(detector_module.cv2, "VideoCapture", _RefusedCapture)
     detector = detector_module.RTSPObjectDetector("rtsp://u:p@host/cam1")
     assert detector._connect_to_stream() is False
-    assert caplog.text.count("Failed to connect") == 1
+    assert caplog.text.count("is not available") == 1
     detector.begin_stop()
     assert detector._connect_to_stream() is False
-    assert caplog.text.count("Failed to connect") == 1
+    assert caplog.text.count("is not available") == 1
 
 
 def test_stopping_saves_the_clip_in_progress_and_does_the_work_once(

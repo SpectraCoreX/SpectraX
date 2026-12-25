@@ -223,7 +223,7 @@ class RTSPObjectDetector:
         if not self.cap.isOpened():
             # MediaMTX gets the same Ctrl+C and may already be gone
             if not self._stop_event.is_set():
-                logger.error("Failed to connect to stream. Check URL and credentials.")
+                logger.warning(f"Camera {self.get_name()} is not available")
             return False
         
         # Silent - connection status shown in main display
@@ -292,7 +292,7 @@ class RTSPObjectDetector:
                 if not self._connect_to_stream():
                     self._set_online(False)
                     if self.running:
-                        logger.info(f"Reconnecting in {self.reconnect_interval} seconds...")
+                        logger.info(f"Trying again in {self.reconnect_interval} seconds...")
                     self._stop_event.wait(self.reconnect_interval)
                     continue
             

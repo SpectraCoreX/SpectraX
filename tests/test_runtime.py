@@ -400,7 +400,7 @@ def test_serve_exits_nonzero_when_credentials_fail(monkeypatch):
     started = []
     monkeypatch.setattr(cli, "select_secrets_store", MemorySecretsStore)
     monkeypatch.setattr(credentials, "get_credentials", boom)
-    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: started.append(True))
+    monkeypatch.setattr(uvicorn.Server, "run", lambda *a, **k: started.append(True))
 
     result = CliRunner().invoke(cli.app, ["serve", "--no-mediamtx", "--no-detection"])
 
@@ -409,29 +409,22 @@ def test_serve_exits_nonzero_when_credentials_fail(monkeypatch):
     assert started == []
 
 
-def test_lifespan_waits_for_mediamtx_without_blocking(monkeypatch, tmp_path):
-    """The MediaMTX settle delay must be awaited, not time.sleep in the event loop."""
+def test_lifespan_starts_mediamtx_after_the_cameras(monkeypatch, tmp_path):
+    """MediaMTX lets cameras connect at once, and their auth check waits for startup to end."""
     import asyncio
-    import time
 
-    def blocking_sleep(_seconds):
-        raise AssertionError("time.sleep called inside async lifespan")
+    started = []
 
-    awaited = []
+    def start_cameras(*_args, **_kwargs):
+        started.append("cameras")  # slow: loads the model
+        return None, None, None
 
-    async def fake_async_sleep(seconds):
-        awaited.append(seconds)
-
-    monkeypatch.setattr(time, "sleep", blocking_sleep)
-    monkeypatch.setattr(asyncio, "sleep", fake_async_sleep)
-    monkeypatch.setattr(runtime, "start_mediamtx_for_settings", lambda *_: MagicMock())
-    monkeypatch.setattr("spectrax.mediamtx.process.stop", lambda _proc: None)
-
-    settings = SpectraXSettings(
-        detection={"enabled": False},
-        recording={"enabled": False, "recordings_dir": str(tmp_path)},
+    monkeypatch.setattr(runtime, "start_detection_stack", start_cameras)
+    monkeypatch.setattr(
+        runtime, "start_mediamtx_for_settings", lambda *_: started.append("mediamtx")
     )
-    lifespan = make_production_lifespan(settings, manage_mediamtx=True, start_detection=False)
+    settings = SpectraXSettings(recording={"recordings_dir": str(tmp_path)})
+    lifespan = make_production_lifespan(settings)
     app = create_app(settings=settings, secrets=MemorySecretsStore(), lifespan=lifespan)
 
     async def run():
@@ -439,7 +432,7 @@ def test_lifespan_waits_for_mediamtx_without_blocking(monkeypatch, tmp_path):
             pass
 
     asyncio.run(run())
-    assert awaited == [1.0]
+    assert started == ["cameras", "mediamtx"]
 
 
 def test_start_mediamtx_writes_callback_config_without_passwords(tmp_path, monkeypatch):

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import socket
 from pathlib import Path
 
 import pytest
@@ -46,7 +48,13 @@ def served(monkeypatch, base_config, store):
     import uvicorn
 
     calls = []
-    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: calls.append((app, kw)))
+
+    def fake_run(server, sockets):
+        server.started = True
+        calls.append((server.config.app, {"host": server.config.host}))
+
+    monkeypatch.setattr(uvicorn.Server, "run", fake_run)
+    monkeypatch.setattr(cli, "_listen", lambda *_: contextlib.nullcontext())
     # CI has no MediaMTX binary, and nothing is launched here.
     monkeypatch.setattr("spectrax.mediamtx.process.check_installed", lambda: None)
     return calls
@@ -85,12 +93,13 @@ def test_serve_logs_denied_logins_with_detection_and_recording_off(
     monkeypatch.setattr(root, "handlers", [])
     root.setLevel(logging.WARNING)
 
-    def deny_one_login(app, **kw):
-        with TestClient(app, client=("127.0.0.1", 50000)) as client:
+    def deny_one_login(server, sockets):
+        server.started = True
+        with TestClient(server.config.app, client=("127.0.0.1", 50000)) as client:
             body = {"user": "viewer", "password": "nope", "action": "read", "path": "typo"}
             assert client.post("/internal/mediamtx-auth", json=body).status_code == 401
 
-    monkeypatch.setattr("uvicorn.run", deny_one_login)
+    monkeypatch.setattr("uvicorn.Server.run", deny_one_login)
     try:
         result = run("serve")
     finally:
@@ -98,6 +107,15 @@ def test_serve_logs_denied_logins_with_detection_and_recording_off(
     assert result.exit_code == 0, result.output
     assert result.output.count("MediaMTX auth denied") == 1
     assert " - spectrax.mediamtx_auth - INFO - MediaMTX auth denied: " in result.output
+
+
+def test_serve_says_when_the_port_is_taken(base_config, store, monkeypatch):
+    monkeypatch.setattr("spectrax.mediamtx.process.check_installed", lambda: None)
+    with socket.create_server(("127.0.0.1", 0)) as other:
+        port = other.getsockname()[1]
+        result = run("serve", "--port", str(port))
+    assert result.exit_code == 1
+    assert f"Cannot open port {port}" in result.output
 
 
 def test_bare_first_run_asks_then_serves(served, store, tty):

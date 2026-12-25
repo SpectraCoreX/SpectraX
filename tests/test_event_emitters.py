@@ -609,7 +609,7 @@ def _start_manager(monkeypatch, capture, recorder=None, bus=None):
 def test_detector_waiting_to_reconnect_stops_at_once(monkeypatch, caplog):
     caplog.set_level("INFO")
     manager, detector = _start_manager(monkeypatch, _RefusedCapture)
-    _wait_for(lambda: "Reconnecting in" in caplog.text)
+    _wait_for(lambda: "Trying again in" in caplog.text)
     manager.begin_stop()
     detector.capture_thread.join(timeout=1.0)
     assert not detector.capture_thread.is_alive()

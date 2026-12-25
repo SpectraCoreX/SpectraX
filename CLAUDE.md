@@ -121,8 +121,9 @@ Never commit directly to `main`.
   peers may call it (403 otherwise; `X-Forwarded-For` ignored); it bypasses
   session/bearer auth. So `network.bind` must be `127.0.0.1`, `0.0.0.0`, `::1`
   or `::` — a specific LAN IP is rejected. MediaMTX listeners bind to the same
-  address. Detectors' first RTSP attempt can fail until uvicorn is serving; the
-  capture loop's reconnect covers it.
+  address. `serve` opens its port before startup and starts MediaMTX after the
+  detectors, so that a camera's auth check waits instead of failing: camera apps give up after
+  a refusal. Detectors' first RTSP attempt fails; the capture loop's reconnect covers it.
 - **Passwords changed by the CLI reach a running server** because the secrets stores read
   their backend on every call; do not cache values. The exception is the viewer password,
   which detectors hold in their URL until a restart. `set_admin_password` also rotates the

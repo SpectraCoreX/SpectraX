@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import os
 import shutil
+import socket
 import sys
 from pathlib import Path
 from typing import Annotated, List, Optional
@@ -43,6 +44,12 @@ app.add_typer(notifier_app, name="notifier")
 app.add_typer(admin_app, name="admin")
 app.add_typer(apikey_app, name="apikey")
 app.add_typer(credentials_app, name="credentials")
+
+
+def _listen(bind: str, port: int) -> socket.socket:
+    """Open the server's port. Connections wait there until uvicorn accepts them."""
+    family = socket.AF_INET6 if ":" in bind else socket.AF_INET
+    return socket.create_server((bind, port), family=family)
 
 
 def _load_settings(config_file: Optional[Path]):
@@ -166,14 +173,34 @@ def serve(
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
     )
-    uvicorn.run(
-        application,
-        host=bind,
-        port=dash_port,
-        log_level="info",
-        timeout_keep_alive=2,
-        timeout_graceful_shutdown=5,
+    server = uvicorn.Server(
+        uvicorn.Config(
+            application,
+            host=bind,
+            port=dash_port,
+            log_level="info",
+            timeout_keep_alive=2,
+            timeout_graceful_shutdown=5,
+        )
     )
+    # Open the port before startup. MediaMTX asks us about every camera that connects, and some
+    # camera apps give up after one refusal, so the question must wait rather than fail.
+    try:
+        sock = _listen(bind, dash_port)
+    except OSError as e:
+        typer.secho(
+            f"Cannot open port {dash_port}: {e.strerror}. Is SpectraX already running?",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(1) from e
+    try:
+        with sock:
+            server.run(sockets=[sock])
+    except KeyboardInterrupt:
+        pass  # uvicorn has already shut down
+    if not server.started:
+        raise typer.Exit(3)  # startup failed; uvicorn logged why
 
 
 @app.command()

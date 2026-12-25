@@ -104,6 +104,11 @@ Never commit directly to `main`.
 - **Two class filters that look alike**: `detection.filters.classes` controls
   what is *detected*, `recording.record_objects` controls what is *recorded*.
   `null` or `[]` means "all" for both (settings normalize `[]` → `None`).
+- **Cameras always run**: `detection.enabled: false` keeps `DetectorManager` and the live view, but
+  loads no model and registers no stream with the recorder. Only `serve --no-detection` skips them.
+- **Two images per camera**: `live.mjpeg` plays `live_frames` 0.5 s late (never modify a frame in
+  it), because Wi-Fi cameras send frames in groups, and draws matching `overlays`; `snapshot.jpg` is `latest_frame`, the processed frame its boxes came from.
+  Set `latest_frame` before publishing a detection: Telegram fetches the snapshot on the event.
 - **`recording.codec` must be `avc1`** — `mp4v` produces clips the browser
   player cannot play. Re-verify playback after any OpenCV bump.
 - **RTSPS uses a self-signed cert** generated at runtime (`server.crt` /

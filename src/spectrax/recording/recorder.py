@@ -192,7 +192,7 @@ class RecordingManager:
         Args:
             stream_id: Stream ID
             frame: Video frame (numpy array)
-            timestamp: Frame timestamp (defaults to current time)
+            timestamp: Seconds on any steady clock, such as the stream's (defaults to current time)
         """
         if timestamp is None:
             timestamp = time.time()
@@ -206,8 +206,9 @@ class RecordingManager:
             buffer = stream_info['buffer']
             frame_times = stream_info['frame_times']
             
-            # Start over after an outage or a backwards clock step
-            if frame_times and not 0 <= timestamp - frame_times[-1] <= MAX_FRAME_GAP_SECONDS:
+            # Start over after an outage, a reconnect (stream time restarts) or a backwards
+            # clock step, and if time stands still: the buffer would grow without limit
+            if frame_times and not 0 < timestamp - frame_times[-1] <= MAX_FRAME_GAP_SECONDS:
                 buffer.clear()
                 frame_times.clear()
             

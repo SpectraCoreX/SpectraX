@@ -106,10 +106,15 @@ detection:
 
 | Field | Notes |
 |-------|--------|
+| `enabled` | `false` = live view only: no model, detection events or new recordings. `serve --no-detection` also skips the cameras |
 | `model` | Filename in `models/`, downloaded there by Ultralytics if missing; or a path such as `./custom.pt` |
 | `confidence` | 0.0–1.0 |
 | `filters.classes` | **null/`[]` = detect all**; non-empty = whitelist |
+| `stream.buffer_size` | Frames that can wait for detection, which skips those that get too old for the live view. No effect on the live view |
 | `tracking` | ByteTrack via supervision |
+| `tracking.track_buffer` | Counts processed frames, not seconds. On a GPU more frames are processed per second, so the same value covers less time |
+
+Detection runs on the Mac GPU or on CUDA when available, else on the CPU. The log shows which.
 
 Models live in repo-root `models/` (see `models/README.md`). A model file in the working
 directory is only used if you write its path, because loading a `.pt` file can run code.

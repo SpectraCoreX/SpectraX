@@ -8,6 +8,7 @@ from typing import Dict, List, Tuple, Optional, Union, Any
 from pathlib import Path
 import threading
 import queue
+import torch
 from ultralytics import YOLO
 import supervision as sv
 import logging
@@ -23,6 +24,11 @@ from spectrax.utils import resolve_model_path
 logging.basicConfig(level=logging.INFO, 
                     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger('video-detector')
+
+OVERLAY_MAX_AGE_SECONDS = 2.0  # The live view shows no boxes older than this
+# Cameras on Wi-Fi send several frames at once and then none for a while (measured: 6 frames
+# every 180 ms). The live view runs this much late to show them at an even speed.
+LIVE_DELAY_SECONDS = 0.5
 
 class RTSPObjectDetector:
     """Process RTSP stream with YOLO object detection."""
@@ -56,7 +62,10 @@ class RTSPObjectDetector:
         self.model = None
         self.cap = None
         self.frame_buffer = queue.Queue(maxsize=self.buffer_size)
-        self.latest_frame = None
+        self.live_frames = ()  # (when to show it, camera frame), oldest first; never modified
+        self.latest_frame = None  # newest processed frame, with its boxes
+        self.overlays = ()  # (when its frame is shown, detections, labels), oldest first
+        self._stream_offset = None  # time.monotonic() minus stream time, without network delay
         self.running = False
         self._stop_event = threading.Event()  # wakes the capture loop from its waits
         self.processing_thread = None
@@ -84,12 +93,25 @@ class RTSPObjectDetector:
         self._online = False
         
     def load_model(self) -> None:
-        """Load YOLO model."""
+        """Load YOLO model and run it once, which fixes the device for later calls."""
+        blank = self._blank_frame()
+        # None lets ultralytics choose: CUDA, else CPU. It never chooses the Mac GPU itself.
+        device = "mps" if torch.backends.mps.is_available() else None
         try:
-            # Silent - model loading shown once in DetectorManager
-            # logger.info(f"Loading YOLO model: {self.model_path}")
-            self.model = YOLO(self.model_path)
-            # logger.info("Model loaded successfully")
+            logger.info(f"Loading model {self.model_path}")
+            model = YOLO(self.model_path)
+            try:
+                model(blank, verbose=False, device=device)
+            except Exception:
+                if device is None:
+                    raise
+                logger.exception("Detection failed on the Mac GPU, using the CPU")
+                device = "cpu"
+                model = YOLO(self.model_path)
+                model(blank, verbose=False, device=device)
+            self.model = model
+            device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+            logger.info(f"Detection runs on {device}")
         except Exception as e:
             logger.error(f"Failed to load model: {e}")
             raise
@@ -99,19 +121,19 @@ class RTSPObjectDetector:
         if self.running:
             return
             
-        if self.model is None:
+        if self.config.detect and self.model is None:
             self.load_model()
             
         self.running = True
         self._stop_event.clear()
         self.capture_thread = threading.Thread(target=self._capture_loop)
-        self.processing_thread = threading.Thread(target=self._processing_loop)
-        
         self.capture_thread.daemon = True
-        self.processing_thread.daemon = True
-        
         self.capture_thread.start()
-        self.processing_thread.start()
+        
+        if self.config.detect:
+            self.processing_thread = threading.Thread(target=self._processing_loop)
+            self.processing_thread.daemon = True
+            self.processing_thread.start()
         
         # Register with recording manager if available
         if self.recording_manager:
@@ -164,7 +186,9 @@ class RTSPObjectDetector:
             self.cap = None
             
         # Reset state
+        self.live_frames = ()
         self.latest_frame = None
+        self.overlays = ()
         self.detections = []
         self.fps = 0
         self.frame_count = 0
@@ -280,11 +304,19 @@ class RTSPObjectDetector:
                 if not self._stop_event.wait(1):
                     self._connect_to_stream()
                 continue
+            # Time in the stream: frames arrive in bursts, for example on connect
+            position = self.cap.get(cv2.CAP_PROP_POS_MSEC) / 1000
             self._set_online(True)
                 
             # Resize frame if needed (maintaining aspect ratio)
             if self.resolution:
                 frame = self._resize_with_aspect_ratio(frame, self.resolution)
+            show_at = self._show_at(position)
+            now = time.monotonic()
+            # Keep the frame on screen and those still to be shown
+            shown = [item for item in self.live_frames if item[0] <= now][-1:]
+            waiting = [item for item in self.live_frames if item[0] > now]
+            self.live_frames = (*shown, *waiting, (show_at, frame))
                 
             # Update FPS counter
             current_time = time.time()
@@ -296,27 +328,55 @@ class RTSPObjectDetector:
             
             # Send frame to recording manager buffer if available
             if self.recording_manager and frame is not None:
-                self.recording_manager.add_frame(self.detector_id, frame.copy())
+                self.recording_manager.add_frame(
+                    self.detector_id, frame.copy(), position if position > 0 else None
+                )
             
-            # Add to buffer, drop frames if buffer is full
-            try:
-                self.frame_buffer.put(frame, block=False)
-            except queue.Full:
-                # Skip this frame if buffer is full
-                pass
+            if not self.config.detect:
+                continue
+            
+            # Add to buffer, drop the oldest frame if buffer is full
+            if self.frame_buffer.full():
+                try:
+                    self.frame_buffer.get_nowait()
+                except queue.Empty:
+                    pass  # the processing thread took it
+            self.frame_buffer.put_nowait((show_at, frame))  # only this thread adds frames
                 
+    def _show_at(self, position: float) -> float:
+        """Return the time.monotonic() at which the live view shows a frame.
+        
+        Args:
+            position: Stream time of the frame in seconds, 0 or less if unknown
+        """
+        now = time.monotonic()
+        if position <= 0:
+            return now
+        # The frame with the least delay so far gives the offset. It rises slowly, to follow a
+        # camera clock that runs slower than ours, and starts over when the stream time does.
+        offset = now - position
+        if self._stream_offset is not None and offset - self._stream_offset < 2.0:
+            offset = min(offset, self._stream_offset + 0.0001)
+        self._stream_offset = offset
+        return position + offset + LIVE_DELAY_SECONDS
+        
     def _processing_loop(self) -> None:
         """Process frames with object detection."""
         while self.running:
             try:
-                # Get frame from buffer
-                frame = self.frame_buffer.get(timeout=1.0)
+                # Skip frames too old to have their boxes ready when the live view shows them
+                show_at, frame = self.frame_buffer.get(timeout=1.0)
+                while (
+                    not self.frame_buffer.empty()
+                    and time.monotonic() > show_at - LIVE_DELAY_SECONDS / 2
+                ):
+                    show_at, frame = self.frame_buffer.get_nowait()
                 
                 # Run YOLO detection
                 results = self.model(frame, conf=self.confidence, verbose=False)
                 
                 # Process results
-                self._process_results(frame, results)
+                self._process_results(frame, results, show_at)
                 
             except queue.Empty:
                 # No frames in the buffer
@@ -325,7 +385,7 @@ class RTSPObjectDetector:
                 logger.error(f"Error processing frame: {e}")
                 time.sleep(0.1)
                 
-    def _process_results(self, frame: np.ndarray, results):
+    def _process_results(self, frame: np.ndarray, results, show_at: float):
         """Process YOLO results using Supervision and annotate frame."""
         # Extract the first result (only one image processed at a time)
         result = results[0]
@@ -343,27 +403,15 @@ class RTSPObjectDetector:
         # Build labels for each detection
         labels = self._build_labels(detections_sv, result.names)
         
-        # Annotate frame using Supervision
-        annotated_frame = self.box_annotator.annotate(
-            scene=frame.copy(),
-            detections=detections_sv
-        )
-        annotated_frame = self.label_annotator.annotate(
-            scene=annotated_frame,
-            detections=detections_sv,
-            labels=labels
-        )
-        
-        # Add FPS overlay
-        fps_text = f"FPS: {self.fps}"
-        cv2.putText(annotated_frame, fps_text, (10, 30), 
-                    cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 255), 2)
+        annotated_frame = self._annotate(frame, detections_sv, labels)
         
         # Convert to legacy format for backward compatibility with recording manager
         detections_list = self._sv_to_legacy_format(detections_sv, result.names)
         
         # Store before publishing: subscribers fetch the snapshot on the event
         self.latest_frame = annotated_frame
+        recent = [item for item in self.overlays if show_at - item[0] <= OVERLAY_MAX_AGE_SECONDS]
+        self.overlays = (*recent, (show_at, detections_sv, labels))
         self.detections = detections_list
         
         # Calculate max confidence for recording trigger
@@ -384,6 +432,24 @@ class RTSPObjectDetector:
         
         return annotated_frame, detections_list
     
+    def _annotate(self, frame: np.ndarray, detections: sv.Detections, labels: list[str]) -> np.ndarray:
+        """Return a copy of the frame with boxes, labels and the camera FPS drawn on it."""
+        annotated_frame = self.box_annotator.annotate(
+            scene=frame.copy(),
+            detections=detections
+        )
+        annotated_frame = self.label_annotator.annotate(
+            scene=annotated_frame,
+            detections=detections,
+            labels=labels
+        )
+
+        # Add FPS overlay
+        fps_text = f"FPS: {self.fps}"
+        cv2.putText(annotated_frame, fps_text, (10, 30), 
+                    cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 255), 2)
+        return annotated_frame
+
     def _build_labels(self, detections: sv.Detections, class_names: Dict) -> List[str]:
         """Build label strings for detections, including tracker IDs if available.
         
@@ -474,6 +540,7 @@ class RTSPObjectDetector:
         if online == self._online or (online and not self.running):
             return
         self._online = online
+        self.overlays = ()  # boxes from before an outage are out of date
         if self.event_bus:
             try:
                 self.event_bus.publish(
@@ -486,15 +553,36 @@ class RTSPObjectDetector:
                 logger.exception("Failed to publish stream event")
     
     def get_frame_jpeg(self) -> bytes:
-        """Get the latest processed frame as JPEG bytes."""
-        if self.latest_frame is None:
-            # Return a blank frame
-            blank = np.zeros((self.resolution[1], self.resolution[0], 3), dtype=np.uint8)
-            _, buffer = cv2.imencode('.jpg', blank)
-            return buffer.tobytes()
-            
-        _, buffer = cv2.imencode('.jpg', self.latest_frame)
+        """Get the latest processed frame, else the newest camera frame, as JPEG bytes."""
+        frame, live_frames = self.latest_frame, self.live_frames
+        if frame is None and live_frames:
+            frame = live_frames[-1][1]
+        return self._encode_jpeg(frame)
+        
+    def get_live_jpeg(self) -> bytes:
+        """Get the camera frame to show now, with its boxes, as JPEG bytes."""
+        # Read once: the capture and processing threads replace both at any time
+        live_frames, overlays = self.live_frames, self.overlays
+        if not live_frames:
+            return self._encode_jpeg(None)
+        now = time.monotonic()
+        show_at, frame = next(
+            (item for item in reversed(live_frames) if item[0] <= now), live_frames[0]
+        )
+        overlay = next((item for item in reversed(overlays) if item[0] <= show_at), None)
+        if overlay is not None and show_at - overlay[0] <= OVERLAY_MAX_AGE_SECONDS:
+            frame = self._annotate(frame, *overlay[1:])
+        return self._encode_jpeg(frame)
+        
+    def _encode_jpeg(self, frame: np.ndarray | None) -> bytes:
+        """Encode a frame, or a blank one for None."""
+        _, buffer = cv2.imencode('.jpg', self._blank_frame() if frame is None else frame)
         return buffer.tobytes()
+        
+    def _blank_frame(self) -> np.ndarray:
+        """Black frame in the configured resolution."""
+        width, height = self.resolution or (640, 640)
+        return np.zeros((height, width, 3), dtype=np.uint8)
         
     def get_status(self) -> Dict:
         """Get detector status information."""
@@ -503,7 +591,7 @@ class RTSPObjectDetector:
             "online": self._online,
             "fps": self.fps,
             "source": self._mask_credentials(self.source_url),
-            "model": self.model_path,
+            "model": self.model_path if self.config.detect else "",
             "resolution": self.resolution,
             "detections": len(self.detections),
             "buffer_usage": self.frame_buffer.qsize() / self.buffer_size,
@@ -559,16 +647,6 @@ class DetectorManager:
         if config is None:
             config = DetectorConfig()
         
-        # Resolve model path to use package models directory
-        resolved_model_path = resolve_model_path(config.model_path)
-        
-        # Reuse model if already loaded
-        if resolved_model_path not in self.model_cache:
-            # Show model loading only once
-            logger.info(f"Loading model {resolved_model_path} for the first time")
-            model = YOLO(resolved_model_path)
-            self.model_cache[resolved_model_path] = model
-        
         with self._lock:
             detector = RTSPObjectDetector(
                 source_url=source_url,
@@ -579,11 +657,12 @@ class DetectorManager:
             # One id for the API, recordings and events (start() registers it with the recorder)
             detector.detector_id = detector_id
             
-            # Set model directly if already loaded
-            if resolved_model_path in self.model_cache:
-                detector.model = self.model_cache[resolved_model_path]
-            else:
-                detector.load_model()
+            # Reuse model if already loaded
+            if config.detect:
+                if detector.model_path not in self.model_cache:
+                    detector.load_model()
+                    self.model_cache[detector.model_path] = detector.model
+                detector.model = self.model_cache[detector.model_path]
             
             detector.start()
             self.detectors[detector_id] = detector
@@ -668,15 +747,20 @@ class DetectorManager:
     def get_frame_jpeg(self, detector_id: Optional[str] = None) -> bytes:
         """Get the latest processed frame from a detector."""
         detector = self.get_detector(detector_id)
-        if detector is None:
-            # Return a blank frame with "No active detector"
-            blank = np.zeros((480, 640, 3), dtype=np.uint8)
-            cv2.putText(blank, "No active detector", (100, 240),
-                       cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 255, 255), 2)
-            _, buffer = cv2.imencode('.jpg', blank)
-            return buffer.tobytes()
-        
-        return detector.get_frame_jpeg()
+        return self._no_detector_jpeg() if detector is None else detector.get_frame_jpeg()
+    
+    def get_live_jpeg(self, detector_id: str | None = None) -> bytes:
+        """Get the camera frame to show now, with its boxes, from a detector."""
+        detector = self.get_detector(detector_id)
+        return self._no_detector_jpeg() if detector is None else detector.get_live_jpeg()
+
+    def _no_detector_jpeg(self) -> bytes:
+        """Blank frame with "No active detector"."""
+        blank = np.zeros((480, 640, 3), dtype=np.uint8)
+        cv2.putText(blank, "No active detector", (100, 240),
+                   cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 255, 255), 2)
+        _, buffer = cv2.imencode('.jpg', blank)
+        return buffer.tobytes()
     
     def begin_stop(self) -> None:
         """End live view streams and tell detectors to stop, without waiting for them."""

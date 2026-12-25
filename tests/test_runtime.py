@@ -281,15 +281,19 @@ def test_resolve_tls_generation_failure_raises(tmp_path, monkeypatch):
         runtime._resolve_tls_paths(_tls_settings())
 
 
-# --- Recording storage limit -----------------------------------------------
+# --- detection stack ---------------------------------------------------------
 
 
-def test_max_storage_gb_reaches_recording_manager(tmp_path, monkeypatch):
-    captured = {}
+def _start_fake_stack(monkeypatch, tmp_path, *, detection, recording, **recording_settings):
+    """Run start_detection_stack on fake CV modules.
+
+    Returns (result, RecordingManager arguments, add_detector arguments).
+    """
+    recorder_args, cameras = {}, []
 
     class FakeRecordingManager:
         def __init__(self, **kwargs):
-            captured.update(kwargs)
+            recorder_args.update(kwargs)
 
         def start(self):
             pass
@@ -297,9 +301,16 @@ def test_max_storage_gb_reaches_recording_manager(tmp_path, monkeypatch):
         def get_database_connection(self):
             return None
 
+    class FakeDetectorManager:
+        def __init__(self, **_kwargs):
+            pass
+
+        def add_detector(self, **kwargs):
+            cameras.append(kwargs)
+
     fakes = {
-        "spectrax.detection.config": types.SimpleNamespace(DetectorConfig=None),
-        "spectrax.detection.detector": types.SimpleNamespace(DetectorManager=None),
+        "spectrax.detection.config": types.SimpleNamespace(DetectorConfig=MagicMock()),
+        "spectrax.detection.detector": types.SimpleNamespace(DetectorManager=FakeDetectorManager),
         "spectrax.recording.db": types.SimpleNamespace(RecordingsAPI=MagicMock()),
         "spectrax.recording.recorder": types.SimpleNamespace(
             RecordingManager=FakeRecordingManager
@@ -309,17 +320,67 @@ def test_max_storage_gb_reaches_recording_manager(tmp_path, monkeypatch):
         monkeypatch.setitem(sys.modules, name, mod)
 
     settings = SpectraXSettings(
-        detection={"enabled": False},
-        recording={
-            "enabled": True,
-            "max_storage_gb": 2.5,
-            "recordings_dir": str(tmp_path),
-        },
+        detection={"enabled": detection},
+        recording={"enabled": recording, "recordings_dir": str(tmp_path), **recording_settings},
     )
-    bus = object()
-    runtime.start_detection_stack(settings, event_bus=bus)
+    result = runtime.start_detection_stack(
+        settings, rtsp_urls=["rtsp://h/a", "rtsp://h/b"], event_bus="bus"
+    )
+    return result, recorder_args, cameras
+
+
+def test_max_storage_gb_reaches_recording_manager(tmp_path, monkeypatch):
+    _, captured, _ = _start_fake_stack(
+        monkeypatch, tmp_path, detection=False, recording=True, max_storage_gb=2.5
+    )
     assert captured["max_storage_gb"] == 2.5
-    assert captured["event_bus"] is bus
+    assert captured["event_bus"] == "bus"
+
+
+@pytest.mark.parametrize(
+    ("detection", "recording", "records"),
+    [(True, True, True), (True, False, False), (False, True, False), (False, False, False)],
+)
+def test_cameras_always_run_and_record_only_with_detection(
+    tmp_path, monkeypatch, detection, recording, records
+):
+    (recorder, _, manager), _, cameras = _start_fake_stack(
+        monkeypatch, tmp_path, detection=detection, recording=recording
+    )
+    assert manager is not None
+    assert [(c["source_url"], c["enable_recording"]) for c in cameras] == [
+        ("rtsp://h/a", records),
+        ("rtsp://h/b", records),
+    ]
+    # Without detection it still cleans up old recordings and events.
+    assert (recorder is not None) is recording
+
+
+def _start_app_without_cv(monkeypatch, tmp_path, *, detection, recording):
+    for name in ("spectrax.detection", "spectrax.detection.config"):
+        monkeypatch.setitem(sys.modules, name, None)  # importing it raises ModuleNotFoundError
+    settings = SpectraXSettings(
+        detection={"enabled": detection},
+        recording={"enabled": recording, "recordings_dir": str(tmp_path)},
+    )
+    lifespan = make_production_lifespan(settings, manage_mediamtx=False)
+    app = create_app(settings=settings, secrets=MemorySecretsStore(), lifespan=lifespan)
+    with TestClient(app) as client:
+        return client.get("/login").status_code
+
+
+def test_app_starts_without_the_cv_extra_when_nothing_needs_it(tmp_path, monkeypatch, caplog):
+    status = _start_app_without_cv(monkeypatch, tmp_path, detection=False, recording=False)
+    assert status == 200
+    assert "live view needs the `cv` extra" in caplog.text
+
+
+@pytest.mark.parametrize(("detection", "recording"), [(True, False), (False, True)])
+def test_app_does_not_start_without_the_cv_extra_it_needs(
+    tmp_path, monkeypatch, detection, recording
+):
+    with pytest.raises(ModuleNotFoundError):
+        _start_app_without_cv(monkeypatch, tmp_path, detection=detection, recording=recording)
 
 
 # --- serve error handling / async lifespan -----------------------------------
@@ -421,7 +482,7 @@ class Manager:
     stopping = False
     def begin_stop(self): self.stopping = True
     def get_detector(self, _id): return self
-    def get_frame_jpeg(self, _id): return b"jpeg"
+    def get_live_jpeg(self, _id): return b"jpeg"
     def stop_all(self): print("stop_all", flush=True)
 
 runtime.start_detection_stack = lambda *a, **k: (None, None, Manager())

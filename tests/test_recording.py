@@ -125,6 +125,19 @@ def test_backwards_clock_step_does_not_grow_the_buffer(test_recordings_dir, cloc
     assert stats["buffer_size"] == pytest.approx(30, abs=1)
     assert stats["actual_fps"] == pytest.approx(10, rel=0.05)
 
+@pytest.mark.recording
+def test_repeated_timestamp_does_not_grow_the_buffer(test_recordings_dir):
+    recorder = RecordingManager(recordings_dir=test_recordings_dir, codec="mp4v")
+    recorder.register_stream("cam", "cam")
+
+    for _ in range(50):
+        recorder.add_frame("cam", np.zeros((48, 64, 3), dtype=np.uint8), timestamp=5.0)
+    stats = recorder.get_recording_stats()["stream_info"]["cam"]
+    recorder.stop()
+
+    assert stats["buffer_size"] == 1
+
+
 def create_test_frame(width=640, height=480, text="Test Frame", frame_num=0):
     """Create a test frame with some text."""
     frame = np.zeros((height, width, 3), dtype=np.uint8)

@@ -6,7 +6,9 @@ Needs the cv extra (cv2/supervision); skipped in the slim CI env.
 from __future__ import annotations
 
 import sqlite3
+import threading
 import time
+import types
 
 import pytest
 
@@ -233,6 +235,142 @@ def test_camera_without_detection_shows_its_frames(test_recordings_dir, monkeypa
 
 def _decode(jpeg):
     return cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+
+
+# --- live view --------------------------------------------------------------
+
+
+def _grey(value):
+    return np.full((48, 64, 3), value, dtype=np.uint8)
+
+
+def test_live_view_moves_while_detection_is_busy(monkeypatch):
+    from spectrax.detection import detector as detector_module
+    from spectrax.detection.config import DetectorConfig
+
+    light = types.SimpleNamespace(value=50)
+    busy, done = threading.Event(), threading.Event()
+
+    class ChangingCapture(_LiveCapture):
+        def read(self):
+            time.sleep(0.02)
+            return True, _grey(light.value)
+
+    def slow_model(*_args, **_kwargs):
+        busy.set()
+        done.wait(10)
+        return []
+
+    monkeypatch.setattr(detector_module.cv2, "VideoCapture", ChangingCapture)
+    detector = detector_module.RTSPObjectDetector(
+        "rtsp://u:p@host/cam1", DetectorConfig(resolution=(64, 48))
+    )
+    detector.model = slow_model
+    detector.start()
+    try:
+        assert busy.wait(5)
+        assert abs(_decode(detector.get_live_jpeg()).mean() - 50) < 3
+        light.value = 200
+        _wait_for(lambda: abs(_decode(detector.get_live_jpeg()).mean() - 200) < 3)
+        assert detector.latest_frame is None  # no detection finished
+    finally:
+        done.set()
+        detector.stop()
+
+
+def _live_detector(monkeypatch):
+    """A detector showing a grey frame, its clock, and a function that finishes a detection."""
+    torch = pytest.importorskip("torch")
+    from ultralytics.engine.results import Results
+
+    from spectrax.detection import detector as detector_module
+
+    clock = types.SimpleNamespace(now=100.0)
+    monkeypatch.setattr(
+        detector_module, "time", types.SimpleNamespace(monotonic=lambda: clock.now)
+    )
+    detector = detector_module.RTSPObjectDetector("rtsp://u:p@host/cam1")
+    detector.tracker = None
+    detector.live_frame = np.full((480, 640, 3), 128, dtype=np.uint8)
+
+    def finish_detection(*boxes):
+        frame = np.zeros((480, 640, 3), dtype=np.uint8)
+        data = torch.tensor(boxes).reshape(-1, 6)
+        detector._process_results(
+            frame, [Results(frame, path="", names={0: "person"}, boxes=data)]
+        )
+
+    return detector, clock, finish_detection
+
+
+_BOX = [100.0, 200.0, 300.0, 400.0, 0.9, 0.0]
+
+
+def _shows_box(detector):
+    """Whether the live view is the grey camera frame with a box at the bottom edge of _BOX."""
+    image = _decode(detector.get_live_jpeg()).astype(int)
+    assert abs(image[450, 600] - 128).max() < 5  # the camera frame, not the processed one
+    return bool(abs(image[400, 200] - 128).max() > 60)
+
+
+def test_live_view_draws_the_latest_boxes_on_the_newest_frame(monkeypatch):
+    detector, _, finish_detection = _live_detector(monkeypatch)
+    assert not _shows_box(detector)
+    finish_detection(_BOX)
+    assert _shows_box(detector)
+    assert (detector.live_frame == 128).all()  # drawn on a copy
+    finish_detection()
+    assert not _shows_box(detector)
+
+
+def test_live_view_drops_boxes_after_two_seconds(monkeypatch):
+    detector, clock, finish_detection = _live_detector(monkeypatch)
+    finish_detection(_BOX)
+    clock.now += 2.0
+    assert _shows_box(detector)
+    clock.now += 0.1
+    assert not _shows_box(detector)
+
+
+def test_live_view_drops_boxes_when_the_camera_goes_offline(monkeypatch):
+    detector, _, finish_detection = _live_detector(monkeypatch)
+    detector.running = True
+    detector._set_online(True)
+    finish_detection(_BOX)
+    detector._set_online(False)
+    assert not _shows_box(detector)
+
+
+def test_live_view_without_a_frame_is_blank():
+    from spectrax.detection import detector as detector_module
+
+    detector = detector_module.RTSPObjectDetector("rtsp://u:p@host/cam1")
+    image = _decode(detector.get_live_jpeg())
+    assert image.shape == (540, 960, 3) and not image.any()
+    manager = detector_module.DetectorManager()
+    assert _decode(manager.get_live_jpeg("gone")).any()  # says "No active detector"
+    assert manager.get_live_jpeg("gone") == manager.get_frame_jpeg("gone")
+
+
+def test_only_the_newest_waiting_frame_is_processed(monkeypatch):
+    from spectrax.detection.detector import RTSPObjectDetector
+
+    detector = RTSPObjectDetector("rtsp://u:p@host/cam1")
+    processed = []
+
+    def model(frame, **_kwargs):
+        processed.append(frame[0, 0, 0])
+        detector.running = False  # one round of the loop
+        return []
+
+    monkeypatch.setattr(detector, "_process_results", lambda *_args: None)
+    detector.model = model
+    for value in (1, 2, 3):
+        detector.frame_buffer.put(_grey(value))
+    detector.running = True
+    detector._processing_loop()
+    assert processed == [3]
+    assert detector.frame_buffer.empty()
 
 
 # --- shutdown -------------------------------------------------------------

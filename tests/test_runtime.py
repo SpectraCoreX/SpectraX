@@ -482,7 +482,7 @@ class Manager:
     stopping = False
     def begin_stop(self): self.stopping = True
     def get_detector(self, _id): return self
-    def get_frame_jpeg(self, _id): return b"jpeg"
+    def get_live_jpeg(self, _id): return b"jpeg"
     def stop_all(self): print("stop_all", flush=True)
 
 runtime.start_detection_stack = lambda *a, **k: (None, None, Manager())

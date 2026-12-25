@@ -8,7 +8,7 @@ from fastapi.responses import StreamingResponse
 
 
 def video_feed(detector_manager: Any, detector_id: str) -> StreamingResponse:
-    """MJPEG stream with the detection overlay."""
+    """MJPEG stream of the camera with the detection overlay."""
     return StreamingResponse(
         generate_frames(detector_manager, detector_id),
         media_type="multipart/x-mixed-replace; boundary=frame",
@@ -16,7 +16,7 @@ def video_feed(detector_manager: Any, detector_id: str) -> StreamingResponse:
 
 
 def video_frame(detector_manager: Any, detector_id: str) -> StreamingResponse:
-    """The latest frame as JPEG."""
+    """The latest processed frame as JPEG."""
     frame_bytes = detector_manager.get_frame_jpeg(detector_id)
     return StreamingResponse(content=io.BytesIO(frame_bytes), media_type="image/jpeg")
 
@@ -24,7 +24,8 @@ def video_frame(detector_manager: Any, detector_id: str) -> StreamingResponse:
 async def generate_frames(detector_manager: Any, detector_id: str):
     """Yield MJPEG parts until the client disconnects."""
     while True:
-        frame_bytes = detector_manager.get_frame_jpeg(detector_id)
+        # In a thread: drawing and encoding every frame would block the event loop
+        frame_bytes = await asyncio.to_thread(detector_manager.get_live_jpeg, detector_id)
         yield (
             b"--frame\r\n"
             b"Content-Type: image/jpeg\r\n\r\n" + frame_bytes + b"\r\n"

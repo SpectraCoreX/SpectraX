@@ -115,6 +115,75 @@ def test_detection_event_subscriber_sees_the_annotated_frame(test_db_path):
     bus.close()
 
 
+# --- detection device -------------------------------------------------------
+
+
+def _stub_yolo(monkeypatch, mps, broken_device="none"):
+    """Replace YOLO; return a log of (model number, device, shape) and "capture"."""
+    torch = pytest.importorskip("torch")
+    from spectrax.detection import detector as detector_module
+
+    log = []
+    built = []
+
+    class Model:
+        def __init__(self, _path):
+            built.append(self)
+            self.number = len(built)
+
+        def __call__(self, frame, **kwargs):
+            if "device" in kwargs:  # only the blank frame at load time names a device
+                assert not frame.any() and kwargs["verbose"] is False
+                log.append((self.number, kwargs["device"], frame.shape))
+                if kwargs["device"] == broken_device:
+                    raise RuntimeError("device failed")
+            return []
+
+    monkeypatch.setattr(torch.backends.mps, "is_available", lambda: mps)
+    monkeypatch.setattr(detector_module, "YOLO", Model)
+    monkeypatch.setattr(
+        detector_module.RTSPObjectDetector, "_capture_loop", lambda self: log.append("capture")
+    )
+    return detector_module, log
+
+
+@pytest.mark.parametrize(("mps", "device"), [(True, "mps"), (False, None)])
+def test_model_is_warmed_up_on_its_device_before_capture_starts(monkeypatch, mps, device):
+    detector_module, log = _stub_yolo(monkeypatch, mps)
+    detector = detector_module.RTSPObjectDetector("rtsp://u:p@host/cam1")
+    detector.start()
+    _wait_for(lambda: "capture" in log)
+    detector.stop()
+    assert log == [(1, device, (540, 960, 3)), "capture"]
+
+
+def test_failing_mac_gpu_falls_back_to_a_fresh_model_on_the_cpu(monkeypatch, caplog):
+    detector_module, log = _stub_yolo(monkeypatch, mps=True, broken_device="mps")
+    detector = detector_module.RTSPObjectDetector("rtsp://u:p@host/cam1")
+    detector.load_model()
+    assert [entry[:2] for entry in log] == [(1, "mps"), (2, "cpu")]
+    assert detector.model.number == 2
+    assert "device failed" in caplog.text
+
+
+def test_failure_without_the_mac_gpu_is_raised(monkeypatch):
+    detector_module, log = _stub_yolo(monkeypatch, mps=False, broken_device=None)
+    detector = detector_module.RTSPObjectDetector("rtsp://u:p@host/cam1")
+    with pytest.raises(RuntimeError, match="device failed"):
+        detector.load_model()
+    assert len(log) == 1
+
+
+def test_two_cameras_share_one_loaded_model(monkeypatch):
+    detector_module, log = _stub_yolo(monkeypatch, mps=True)
+    manager = detector_module.DetectorManager()
+    ids = [manager.add_detector(f"rtsp://u:p@host/cam{n}") for n in (1, 2)]
+    first, second = (manager.get_detector(i).model for i in ids)
+    manager.stop_all()
+    assert first is second
+    assert [entry for entry in log if entry != "capture"] == [(1, "mps", (540, 960, 3))]
+
+
 # --- shutdown -------------------------------------------------------------
 
 

@@ -8,6 +8,7 @@ from typing import Dict, List, Tuple, Optional, Union, Any
 from pathlib import Path
 import threading
 import queue
+import torch
 from ultralytics import YOLO
 import supervision as sv
 import logging
@@ -84,12 +85,26 @@ class RTSPObjectDetector:
         self._online = False
         
     def load_model(self) -> None:
-        """Load YOLO model."""
+        """Load YOLO model and run it once, which fixes the device for later calls."""
+        width, height = self.resolution or (640, 640)
+        blank = np.zeros((height, width, 3), dtype=np.uint8)
+        # None lets ultralytics choose: CUDA, else CPU. It never chooses the Mac GPU itself.
+        device = "mps" if torch.backends.mps.is_available() else None
         try:
-            # Silent - model loading shown once in DetectorManager
-            # logger.info(f"Loading YOLO model: {self.model_path}")
-            self.model = YOLO(self.model_path)
-            # logger.info("Model loaded successfully")
+            logger.info(f"Loading model {self.model_path}")
+            model = YOLO(self.model_path)
+            try:
+                model(blank, verbose=False, device=device)
+            except Exception:
+                if device is None:
+                    raise
+                logger.exception("Detection failed on the Mac GPU, using the CPU")
+                device = "cpu"
+                model = YOLO(self.model_path)
+                model(blank, verbose=False, device=device)
+            self.model = model
+            device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+            logger.info(f"Detection runs on {device}")
         except Exception as e:
             logger.error(f"Failed to load model: {e}")
             raise
@@ -559,16 +574,6 @@ class DetectorManager:
         if config is None:
             config = DetectorConfig()
         
-        # Resolve model path to use package models directory
-        resolved_model_path = resolve_model_path(config.model_path)
-        
-        # Reuse model if already loaded
-        if resolved_model_path not in self.model_cache:
-            # Show model loading only once
-            logger.info(f"Loading model {resolved_model_path} for the first time")
-            model = YOLO(resolved_model_path)
-            self.model_cache[resolved_model_path] = model
-        
         with self._lock:
             detector = RTSPObjectDetector(
                 source_url=source_url,
@@ -579,11 +584,11 @@ class DetectorManager:
             # One id for the API, recordings and events (start() registers it with the recorder)
             detector.detector_id = detector_id
             
-            # Set model directly if already loaded
-            if resolved_model_path in self.model_cache:
-                detector.model = self.model_cache[resolved_model_path]
-            else:
+            # Reuse model if already loaded
+            if detector.model_path not in self.model_cache:
                 detector.load_model()
+                self.model_cache[detector.model_path] = detector.model
+            detector.model = self.model_cache[detector.model_path]
             
             detector.start()
             self.detectors[detector_id] = detector

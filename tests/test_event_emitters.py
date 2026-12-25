@@ -78,7 +78,7 @@ def test_detector_detection_events_carry_stream_name(test_db_path):
     boxes = torch.tensor([[1.0, 2.0, 30.0, 40.0, 0.5, 0.0]])
     results = [Results(frame, path="", names={0: "person"}, boxes=boxes)]
     for _ in range(2):
-        detector._process_results(frame, results)
+        detector._process_results(frame, results, 0.0)
 
     events = bus.query()
     assert [e["type"] for e in events] == ["detection.started", "detection.updated"]
@@ -108,7 +108,7 @@ def test_detection_event_subscriber_sees_the_annotated_frame(test_db_path):
     detector.event_bus = bus = Bus(test_db_path)
     boxes = torch.tensor([[1.0, 2.0, 30.0, 40.0, 0.5, 0.0]])
     results = [Results(frame, path="", names={0: "person"}, boxes=boxes)]
-    annotated, detections = detector._process_results(frame, results)
+    annotated, detections = detector._process_results(frame, results, 0.0)
 
     ((seen_frame, seen_detections),) = seen
     assert annotated.any()  # the box was drawn
@@ -222,7 +222,7 @@ def test_camera_without_detection_shows_its_frames(test_recordings_dir, monkeypa
     config = DetectorConfig(detect=False, resolution=(64, 48))
     camera = manager.add_detector("rtsp://u:p@host/cam1", config, enable_recording=False)
     detector = manager.get_detector(camera)
-    _wait_for(lambda: detector.live_frame is not None)
+    _wait_for(lambda: detector.live_frames)
 
     assert _decode(manager.get_frame_jpeg(camera)).min() > 190
     status = detector.get_status()
@@ -379,13 +379,13 @@ def _live_detector(monkeypatch):
     )
     detector = detector_module.RTSPObjectDetector("rtsp://u:p@host/cam1")
     detector.tracker = None
-    detector.live_frame = np.full((480, 640, 3), 128, dtype=np.uint8)
+    detector.live_frames = ((clock.now, np.full((480, 640, 3), 128, dtype=np.uint8)),)
 
     def finish_detection(*boxes):
         frame = np.zeros((480, 640, 3), dtype=np.uint8)
         data = torch.tensor(boxes).reshape(-1, 6)
         detector._process_results(
-            frame, [Results(frame, path="", names={0: "person"}, boxes=data)]
+            frame, [Results(frame, path="", names={0: "person"}, boxes=data)], clock.now
         )
 
     return detector, clock, finish_detection
@@ -406,7 +406,7 @@ def test_live_view_draws_the_latest_boxes_on_the_newest_frame(monkeypatch):
     assert not _shows_box(detector)
     finish_detection(_BOX)
     assert _shows_box(detector)
-    assert (detector.live_frame == 128).all()  # drawn on a copy
+    assert (detector.live_frames[0][1] == 128).all()  # drawn on a copy
     finish_detection()
     assert not _shows_box(detector)
 
@@ -414,9 +414,12 @@ def test_live_view_draws_the_latest_boxes_on_the_newest_frame(monkeypatch):
 def test_live_view_drops_boxes_after_two_seconds(monkeypatch):
     detector, clock, finish_detection = _live_detector(monkeypatch)
     finish_detection(_BOX)
+    grey = detector.live_frames[0][1]
     clock.now += 2.0
+    detector.live_frames = ((clock.now, grey),)
     assert _shows_box(detector)
     clock.now += 0.1
+    detector.live_frames = ((clock.now, grey),)
     assert not _shows_box(detector)
 
 
@@ -427,6 +430,71 @@ def test_live_view_drops_boxes_when_the_camera_goes_offline(monkeypatch):
     finish_detection(_BOX)
     detector._set_online(False)
     assert not _shows_box(detector)
+
+
+def test_live_view_shows_boxes_only_with_their_own_frame(monkeypatch):
+    detector, clock, finish_detection = _live_detector(monkeypatch)
+    clock.now += 0.2
+    finish_detection(_BOX)  # for a frame shown in 0.2 s
+    clock.now -= 0.2
+    assert not _shows_box(detector)
+
+
+def test_live_view_spreads_out_frames_that_arrive_together(monkeypatch):
+    """Six frames every 180 ms, as an iPad on Wi-Fi sends them, are shown one by one."""
+    from spectrax.detection import detector as detector_module
+
+    clock = types.SimpleNamespace(now=100.0)
+    monkeypatch.setattr(
+        detector_module,
+        "time",
+        types.SimpleNamespace(monotonic=lambda: clock.now, time=lambda: clock.now),
+    )
+    detector = detector_module.RTSPObjectDetector(
+        "rtsp://u:p@host/cam1", detector_module.DetectorConfig(detect=False, resolution=None)
+    )
+    shown = []
+    start = clock.now
+
+    class Capture(_LiveCapture):
+        count = 0
+
+        def get(self, _property):
+            return self.count * 30.0  # ms, numbered from 1
+
+        def read(self):
+            if self.count % 6 == 0:
+                for _ in range(18):  # look at the live view every 10 ms until the next group
+                    clock.now += 0.01
+                    if clock.now - start > 1.0:
+                        shown.append(_decode(detector.get_live_jpeg()).mean() / 5)
+            self.count += 1
+            detector.running = self.count < 48
+            return True, _grey(self.count * 5)
+
+    detector.cap = Capture()
+    detector.running = True
+    detector._capture_loop()
+    assert len(shown) > 40
+    steps = [round(b - a) for a, b in zip(shown, shown[1:])]
+    assert set(steps) == {0, 1}  # no frame is skipped
+    assert max(len(run) for run in "".join(map(str, steps)).split("1")) <= 3  # none stays long
+    assert len(detector.live_frames) < 30
+
+
+def test_live_view_starts_over_when_the_stream_time_does(monkeypatch):
+    from spectrax.detection import detector as detector_module
+
+    clock = types.SimpleNamespace(now=100.0)
+    monkeypatch.setattr(
+        detector_module, "time", types.SimpleNamespace(monotonic=lambda: clock.now)
+    )
+    detector = detector_module.RTSPObjectDetector("rtsp://u:p@host/cam1")
+    delay = detector_module.LIVE_DELAY_SECONDS
+    assert detector._show_at(50.0) == pytest.approx(100.0 + delay)
+    clock.now = 110.0
+    assert detector._show_at(0.2) == pytest.approx(110.0 + delay)  # reconnected
+    assert detector._show_at(0.0) == 110.0  # a stream without times is shown at once
 
 
 def test_live_view_without_a_frame_is_blank():
@@ -454,7 +522,7 @@ def test_only_the_newest_waiting_frame_is_processed(monkeypatch):
     monkeypatch.setattr(detector, "_process_results", lambda *_args: None)
     detector.model = model
     for value in (1, 2, 3):
-        detector.frame_buffer.put(_grey(value))
+        detector.frame_buffer.put((0.0, _grey(value)))  # shown long ago
     detector.running = True
     detector._processing_loop()
     assert processed == [3]
@@ -480,7 +548,7 @@ def test_slow_detection_loses_the_oldest_waiting_frames():
     detector.cap = Capture()
     detector.running = True
     detector._capture_loop()
-    assert [detector.frame_buffer.get_nowait()[0, 0, 0] for _ in range(2)] == [3, 4]
+    assert [detector.frame_buffer.get_nowait()[1][0, 0, 0] for _ in range(2)] == [3, 4]
 
 
 # --- shutdown -------------------------------------------------------------
@@ -531,7 +599,7 @@ def _start_manager(monkeypatch, capture, recorder=None, bus=None):
     monkeypatch.setattr(detector_module, "YOLO", lambda _path: lambda *_a, **_k: [])
     # The stub model returns no results; the test triggers detections itself.
     monkeypatch.setattr(
-        detector_module.RTSPObjectDetector, "_process_results", lambda self, frame, _r: (frame, [])
+        detector_module.RTSPObjectDetector, "_process_results", lambda self, frame, *_: (frame, [])
     )
     manager = detector_module.DetectorManager(recording_manager=recorder, event_bus=bus)
     config = DetectorConfig(reconnect_interval=30, resolution=None)

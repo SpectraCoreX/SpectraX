@@ -156,8 +156,8 @@ matched and cannot shadow `/api/v1`.
 
 1. Cameras publish RTSPS to MediaMTX.
 2. Detectors pull RTSP(S) with viewer credentials.
-3. The live view (MJPEG) shows the newest camera frame, with or without detection. If
-   `detection.enabled`, YOLO + ByteTrack process the newest frame at their own speed → boxes on
+3. The live view (MJPEG) shows every camera frame 0.5 s late, with or without detection. If
+   `detection.enabled`, YOLO + ByteTrack process recent frames at their own speed → boxes on
    the live view, events and recording triggers.
 4. Clips + metadata → SQLite under `recordings_dir`.
 5. `/api/v1` serves JSON, clips and streams behind auth. The dashboard is a client of it.

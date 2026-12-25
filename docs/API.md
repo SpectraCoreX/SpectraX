@@ -143,8 +143,9 @@ Notes:
   `detection.enabled: false`; it is `false` with `serve --no-detection` or without the `cv` extra.
 - With `detection.enabled: false` the streams, `live.mjpeg` and `snapshot.jpg` keep working. Each
   stream then reports `model: ""`, `detections: 0`, `buffer_usage: 0` and `tracking_enabled: false`.
-- `live.mjpeg` shows the newest camera frame with the boxes of the latest processed frame, so on a
-  moving object they can be slightly behind. Boxes older than 2 seconds are not drawn.
+- `live.mjpeg` runs 0.5 seconds late, because cameras on Wi-Fi send frames in groups and the delay
+  lets SpectraX show them at an even speed. It draws the boxes of the latest processed frame up to
+  the one shown. Boxes more than 2 seconds older than the frame are not drawn.
 - `snapshot.jpg` is the latest processed frame with its own boxes. Without detection, or before
   the first processed frame, it is the newest camera frame.
 - Clips are served only from the recordings directory, and only as `.mp4`, `.webm`, `.jpg`,
